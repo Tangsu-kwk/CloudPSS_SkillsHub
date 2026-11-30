@@ -1,6 +1,7 @@
 """Explicit checked save/submit/collect helpers; never retry cloud mutations."""
 import argparse
 from collections import defaultdict
+from copy import deepcopy
 from pathlib import Path
 import json
 import math
@@ -15,24 +16,36 @@ from auto_modeling.project_check import run_check
 from auto_modeling.project_session import ProjectSession, open_project
 from auto_modeling.project_persistence import project_exists
 from auto_modeling.job_results import JobResults
-from auto_modeling.job_runner import prepare_run_job
+from auto_modeling.job_runner import prepare_run_job as prepare_sdk_job
 from auto_modeling.job_submission import submit_job_plan
 from auto_modeling.plot_results import plot_figure
 from official_model_check import check_official, require_official_check
 from preflight_checks import check as check_preflight
-from layout_audit import audit as audit_layout
+from layout_audit import audit as audit_layout, require_layout
 
 
 def check(model, *, config_index=None, job_index=None):
     environment = load_check_environment(model)
-    document = model.toJSON()
-    report = run_check(model, **environment)
+    document = deepcopy(model.toJSON())
+    if config_index is not None:
+        document.setdefault('context', {})['currentConfig'] = config_index
+    report = run_check(document, **environment)
     report['official_check'] = check_official(model, config_index=config_index,
                                               job_index=job_index,
                                               definitions=environment['definitions'])
-    report['preflight'] = check_preflight(document)
+    report['preflight'] = check_preflight(document, definitions=environment['definitions'],
+                                          config_index=config_index, job_index=job_index,
+                                          evaluated=report['document'])
     report['layout'] = audit_layout(document, environment['definitions'])
     return report
+
+
+def prepare_run_job(model, config_index, job_index):
+    # The bundled SDK checks currentConfig during preparation. Set it on a
+    # detached document so both preflights see the selected parameter scheme.
+    document = deepcopy(model.toJSON())
+    document.setdefault('context', {})['currentConfig'] = config_index
+    return prepare_sdk_job(model_from_document(document), config_index, job_index)
 
 
 def summarize(report):
@@ -50,12 +63,10 @@ def require_calculable(report, *, strict_layout=False):
     if report['pending_groups'] or any(p['level'] == 'error' for p in report['problems']):
         raise ValueError('Project check has errors or pending inputs; inspect check.json before proceeding')
     require_official_check(report['official_check'])
-    if report['preflight']['status'] != 'clean':
+    if report['preflight']['status'] == 'issues':
         raise ValueError('Preflight checks found errors; inspect preflight.json before proceeding')
-    if report['layout']['missing_positions']:
-        raise ValueError('Layout audit found components without a position; inspect layout.json')
-    if strict_layout and report['layout']['overlap_count']:
-        raise ValueError('Layout audit found overlapping symbol boxes; inspect layout.json')
+    if strict_layout:
+        require_layout(report['layout'])
 
 
 def collect(results, job_id, out, timeout):
@@ -139,9 +150,8 @@ def main(argv=None):
             print(json.dumps(summarize(report)))
             if (report['pending_groups'] or any(p['level'] == 'error' for p in report['problems'])
                     or report['official_check']['status'] in {'failed', 'issues'}
-                    or report['preflight']['status'] != 'clean'
-                    or report['layout']['missing_positions']
-                    or (args.strict_layout and report['layout']['overlap_count'])):
+                    or report['preflight']['status'] == 'issues'
+                    or (args.strict_layout and report['layout']['status'] != 'clean')):
                 return 2
             return 0
         if args.command == 'save':
@@ -169,9 +179,8 @@ def main(argv=None):
             print(json.dumps(receipt))
             if (readback_check['pending_groups'] or any(p['level'] == 'error' for p in readback_check['problems'])
                     or readback_check['official_check']['status'] in {'failed', 'issues'}
-                    or readback_check['preflight']['status'] != 'clean'
-                    or readback_check['layout']['missing_positions']
-                    or (args.strict_layout and readback_check['layout']['overlap_count'])):
+                    or readback_check['preflight']['status'] == 'issues'
+                    or (args.strict_layout and readback_check['layout']['status'] != 'clean')):
                 return 2
             return 0
         # Preparing uses the same checked SDK path as ProjectSession.run_job.

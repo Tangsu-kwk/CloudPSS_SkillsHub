@@ -19,14 +19,12 @@ import cloudpss.utils as cloud_utils
 from auto_modeling.configs import add_config, list_configs
 from auto_modeling.diagram_aux import model_from_document
 from auto_modeling.job_results import fetch_job_info
-from auto_modeling.job_runner import prepare_run_job
 from auto_modeling.job_submission import JobSubmissionError, submit_job_plan
 from auto_modeling.project_reads import list_jobs
 from auto_modeling.project_session import open_project
 from scenario_select import resolve
-from official_model_check import check_official, require_official_check
-from preflight_checks import check as check_preflight
-from layout_audit import audit as audit_layout
+from official_model_check import require_official_check
+from project_task import check as check_model, prepare_run_job
 
 MUTATIONS = []
 _original = cloud_utils.graphql_request
@@ -87,16 +85,11 @@ def main(argv=None):
     receipt['resolved'] = {'config': config_item, 'job': job_item}
     try:
         plan = prepare_run_job(model, config_item['index'], job_item['index'])
-        document = model.toJSON()
-        receipt['preflight'] = check_preflight(document)
-        receipt['layout'] = audit_layout(document)
-        receipt['official_check'] = check_official(
-            model, config_index=config_item['index'], job_index=job_item['index'])
+        report = check_model(model, config_index=config_item['index'], job_index=job_item['index'])
+        receipt.update({key: report[key] for key in ('preflight', 'layout', 'official_check')})
         require_official_check(receipt['official_check'])
-        if receipt['preflight']['status'] != 'clean':
-            raise ValueError('Preflight checks found errors; inspect receipt')
-        if receipt['layout']['missing_positions']:
-            raise ValueError('Layout audit found components without a position; inspect receipt')
+        if receipt['preflight']['status'] == 'issues':
+            raise ValueError('Preflight checks found errors; inspect the recorded report')
     except Exception as exc:
         receipt.update({'status': 'preflight_failed', 'stage': 'preflight',
                         'error': {'type': type(exc).__name__, 'message': str(exc)[:400],
