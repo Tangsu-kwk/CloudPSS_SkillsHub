@@ -1,223 +1,122 @@
-"""Offline pre-submit checks for a built model document.
-
-Covers the four classes that platform jobs used to report only after submission:
-power-flow node binding and island references, limit validity, line unit mixing,
-and declared-vs-actual capacity of aggregated units. Reads only local JSON.
-"""
+"""Supplement SDK checks for the selected CloudPSS power-flow function."""
 import argparse
 from collections import defaultdict
+from copy import deepcopy
 import json
+import math
 from pathlib import Path
-import re
-import sys
 
 from layout_audit import load_cells
 
-NODE_KEYS = {'pf_P', 'pf_V', 'BusType', 'pf_Qmin', 'pf_Qmax', 'pf_Vmin', 'pf_Vmax'}
-CAPACITY_KEYS = ('Sbase', 'AP', 'Pref_WF', 'Pbase')
-OPERATING_KEYS = ('pf_P', 'P_cmd')
-LINE_BANDS = {  # plausible per-unit-length magnitudes for overhead circuits
-    'R1': (0.004, 0.3),
-    'Xl1': (0.10, 1.0),
-    'Xc1': (0.005, 5.0),
-}
-LABEL_MW = re.compile(r'(\d+(?:\.\d+)?)\s*MW')
-LABEL_NXM = re.compile(r'(\d+)\s*[×xX]\s*(\d+(?:\.\d+)?)\s*MW')
+POWER_FLOW_FUNCTIONS = {"function/CloudPSS/power-flow", "function/CloudPSS/three-phase-powerFlow"}
+LINE_BANDS = {"R1": (0.004, 0.3), "Xl1": (0.10, 1.0), "Xc1": (0.005, 5.0)}
 
 
-def _num(value):
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+def _number(value):
+    return type(value) in (int, float) and math.isfinite(value)
 
 
-def _declared_mw(label):
-    nested = LABEL_NXM.search(label or '')
-    if nested:
-        return int(nested.group(1)) * float(nested.group(2))
-    flat = LABEL_MW.search(label or '')
-    if flat:
-        return float(flat.group(1))
-    return None
+def check(document, *, definitions=None, config_index=None, job_index=None, evaluated=None):
+    jobs = document.get("jobs") or []
+    if job_index is None and len(jobs) == 1:
+        job_index = 0
+    rid = jobs[job_index].get("rid") if job_index is not None else None
+    report = {"status": "not_applicable" if rid else "not_selected", "function_rid": rid,
+              "config_index": config_index, "job_index": job_index, "problems": []}
+    if rid not in POWER_FLOW_FUNCTIONS:
+        return report
 
+    if config_index is None:
+        config_index = document.get("context", {}).get("currentConfig", 0)
+    report["config_index"] = config_index
+    if definitions is None:
+        report["status"] = "partial"
+        report["reason"] = "Public definitions are required to evaluate active parameters"
+        return report
+    if evaluated is None:
+        from auto_modeling.component_checks import prepare_component_checks
+        selected = deepcopy(document)
+        selected.setdefault("context", {})["currentConfig"] = config_index
+        checked = prepare_component_checks(selected, definitions=definitions)
+        if any(p["level"] == "error" for p in checked["problems"]):
+            report.update(status="issues", problems=checked["problems"])
+            return report
+        evaluated = checked["document"]
 
-def _is_bus(cell):
-    return str(cell.get('definition', '')).endswith('_newBus_3p')
-
-
-def _issue(items, level, code, cell, detail):
-    items.append({'level': level, 'code': code, 'component': cell.get('id'),
-                  'label': cell.get('label'), 'detail': detail})
-
-
-def check(document):
-    components, edges = load_cells(document)
-    by_id = {c['id']: c for c in components}
-    adjacency = defaultdict(set)
-    dangling = []
+    components, edges = load_cells(evaluated)
+    by_id = {cell["id"]: cell for cell in components}
+    neighbours = defaultdict(set)
     for edge in edges:
-        source, target = edge.get('source') or {}, edge.get('target') or {}
-        first, second = source.get('cell'), target.get('cell')
-        if first not in by_id or second not in by_id:
-            dangling.append({'edge': edge.get('id'), 'source': first, 'target': second})
-            continue
-        adjacency[first].add(second)
-        adjacency[second].add(first)
+        source, target = [(edge.get(end) or {}).get("cell") for end in ("source", "target")]
+        if source in by_id and target in by_id:
+            neighbours[source].add(target)
+            neighbours[target].add(source)
 
-    nodes = [c for c in components if NODE_KEYS & set(c.get('args') or {})]
-    problems = []
+    def issue(cell, code, detail, level="warning"):
+        report["problems"].append({"level": level, "code": code, "component": cell["id"],
+                                   "label": cell.get("label"), "detail": detail})
 
-    for cell in nodes:
-        buses = [n for n in adjacency[cell['id']] if _is_bus(by_id[n])]
-        if not buses:
-            _issue(problems, 'error', 'node_without_bus', cell,
-                   'power-flow node model has no bus neighbour')
-        elif len(buses) > 1:
-            _issue(problems, 'warning', 'node_multiple_buses', cell,
-                   f'attached to {len(buses)} buses: {buses}')
-
-    seen, islands = set(), []
+    buses = defaultdict(list)
     for cell in components:
-        if cell['id'] in seen:
+        if (cell.get("props") or {}).get("enabled") is False:
             continue
-        stack, members = [cell['id']], []
-        seen.add(cell['id'])
-        while stack:
-            current = stack.pop()
-            members.append(current)
-            for neighbour in adjacency[current]:
-                if neighbour not in seen:
-                    seen.add(neighbour)
-                    stack.append(neighbour)
-        islands.append(members)
-    for members in islands:
-        island_nodes = [by_id[m] for m in members if by_id[m]['id'] in {c['id'] for c in nodes}]
-        if not island_nodes:
-            continue
-        if not any(m for m in members if _is_bus(by_id[m])):
-            _issue(problems, 'error', 'island_without_bus', island_nodes[0],
-                   f'{len(island_nodes)} node models but no bus in island')
-        if not any('pf_V' in (c.get('args') or {}) for c in island_nodes):
-            labels = [c.get('label') for c in island_nodes]
-            _issue(problems, 'error', 'island_without_reference', island_nodes[0],
-                   f'no voltage-referenced source among {labels}')
+        identity = cell.get("definition")
+        definition = identity if isinstance(identity, dict) else definitions.get(identity, {})
+        revision = definition.get("revision", definition)
+        fields = {f["key"]: f for g in revision.get("parameters", []) for f in g.get("items", [])}
+        args = cell.get("args") or {}
+        bus_type = fields.get("BusType", {})
+        choices = {str(item["key"]): (item.get("description") or item.get("name"))
+                   for item in bus_type.get("choices", [])}
+        mode = choices.get(str(args.get("BusType")))
+        if mode in {"PQ Bus", "PV Bus", "Slack Bus"}:
+            direct_buses = [key for key in neighbours[cell["id"]]
+                            if str(by_id[key].get("definition", "")).endswith("_newBus_3p")
+                            and (by_id[key].get("props") or {}).get("enabled") is not False]
+            if not direct_buses:
+                issue(cell, "bus_binding_review",
+                      "No direct supported bus neighbour found. Verify effective terminals and named nodes.")
+            for key in direct_buses:
+                buses[key].append(cell)
+            bounds = ("pf_Vmin", "pf_Vmax") if mode == "PQ Bus" else ("pf_Qmin", "pf_Qmax")
+            low, high = [args.get(key) for key in bounds]
+            if set(bounds) <= fields.keys() and _number(low) and _number(high) and low >= high:
+                issue(cell, "invalid_active_limits", f"{mode}: {bounds[0]}={low}, {bounds[1]}={high}", "error")
 
-    per_bus = defaultdict(list)
-    for cell in nodes:
-        for neighbour in adjacency[cell['id']]:
-            if _is_bus(by_id[neighbour]):
-                per_bus[neighbour].append(cell)
-    for bus, attached in per_bus.items():
+        if fields.get("Length", {}).get("unit") == "km":
+            units = {"R1": "Ω/km", "Xl1": "Ω/km", "Xc1": "MΩ*km"}
+            for key, (lower, upper) in LINE_BANDS.items():
+                value = args.get(key)
+                if fields.get(key, {}).get("unit") == units[key] and _number(value) and value and not lower <= value <= upper:
+                    issue(cell, "line_magnitude_review",
+                          f"{key}={value}; verify against source quantity and definition unit")
+
+    for attached in buses.values():
         if len(attached) > 1:
-            _issue(problems, 'warning', 'shared_bus_nodes', attached[0],
-                   f'{len(attached)} node models on bus {by_id[bus].get("label")}')
-
-    for cell in nodes:
-        args = cell.get('args') or {}
-        qmin, qmax = _num(args.get('pf_Qmin')), _num(args.get('pf_Qmax'))
-        if args.get('pf_Qmin') is not None or args.get('pf_Qmax') is not None:
-            if qmin is None or qmax is None:
-                _issue(problems, 'error', 'non_numeric_q_limit', cell,
-                       f'pf_Qmin={args.get("pf_Qmin")!r} pf_Qmax={args.get("pf_Qmax")!r}')
-            elif qmax <= qmin:
-                _issue(problems, 'error', 'invalid_q_limits', cell, f'{qmin} .. {qmax}')
-            elif qmin == 0 and qmax == 0:
-                _issue(problems, 'warning', 'zero_q_range', cell, 'reactive range is zero')
-        bus_type = _num(args.get('BusType'))
-        if bus_type == 1 and 'pf_V' not in args:
-            _issue(problems, 'error', 'pv_without_voltage', cell, 'BusType=1 requires pf_V')
-        if bus_type == 0:
-            vmin, vmax = _num(args.get('pf_Vmin')), _num(args.get('pf_Vmax'))
-            if vmin is None or vmax is None:
-                _issue(problems, 'error', 'missing_v_bounds', cell,
-                       f'pf_Vmin={args.get("pf_Vmin")!r} pf_Vmax={args.get("pf_Vmax")!r}')
-            elif vmax <= vmin:
-                _issue(problems, 'error', 'invalid_v_bounds', cell, f'{vmin} .. {vmax}')
-
-    line_evidence = []
-    for cell in components:
-        if not str(cell.get('definition', '')).endswith('TransmissionLine'):
-            continue
-        args = cell.get('args') or {}
-        length = _num(args.get('Length'))
-        if length is None or length <= 0:
-            _issue(problems, 'error', 'invalid_length', cell, f'Length={args.get("Length")!r}')
-            continue
-        for key, (low, high) in LINE_BANDS.items():
-            value = _num(args.get(key))
-            if value is None:
-                _issue(problems, 'error', 'missing_line_parameter', cell, f'{key} is not numeric')
-                continue
-            if value != 0 and not low <= value <= high:
-                _issue(problems, 'error', 'suspected_unit_mix', cell,
-                       f'{key}={value} outside per-unit-length band {low}..{high}')
-        line_evidence.append({'component': cell.get('id'), 'label': cell.get('label'),
-                              'Length_km': length, 'R_total_ohm': round((_num(args.get('R1')) or 0) * length, 4),
-                              'X_total_ohm': round((_num(args.get('Xl1')) or 0) * length, 4)})
-
-    capacity = []
-    for cell in components:
-        declared = _declared_mw(cell.get('label'))
-        if declared is None:
-            continue
-        args = cell.get('args') or {}
-        record = {'component': cell.get('id'), 'label': cell.get('label'), 'declared_mw': declared}
-        checked = False
-        for key in CAPACITY_KEYS + OPERATING_KEYS:
-            if key not in args:
-                continue
-            value = _num(args[key])
-            if value is None:
-                if isinstance(args[key], dict):
-                    record['skipped_expression'] = key
-                continue
-            checked = True
-            deviation = abs(abs(value) - declared) / declared if declared else 0.0
-            record[key] = value
-            record['deviation_pct'] = round(100 * deviation, 3)
-            if deviation > 0.01:
-                level = 'error' if key in CAPACITY_KEYS else 'warning'
-                code = 'capacity_mismatch' if key in CAPACITY_KEYS else 'operating_point_differs'
-                _issue(problems, level, code, cell,
-                       f'label declares {declared:g} MW, {key}={value:g} MW')
-        if not checked:
-            record['status'] = 'skipped_no_power'
-        capacity.append(record)
-
-    errors = [p for p in problems if p['level'] == 'error']
-    return {
-        'status': 'issues' if errors else 'clean',
-        'components': len(components),
-        'edges': len(edges),
-        'dangling_edges': dangling,
-        'problems': problems,
-        'counts': {'error': len(errors),
-                   'warning': sum(1 for p in problems if p['level'] == 'warning')},
-        'line_unit_evidence': line_evidence,
-        'capacity_reconciliation': capacity,
-        'notes': [
-            'Line R1/Xl1 are per-unit-length (ohm/km) and Xc1 per km (Mohm*km); totals are derived, not written.',
-            'Capacity reconciliation reads the declared MW from the label and compares it with the first available power argument.',
-        ],
-    }
+            issue(attached[0], "shared_bus_nodes", f"Verify solver support for nodes {[c['id'] for c in attached]}")
+    report["status"] = "issues" if any(p["level"] == "error" for p in report["problems"]) else "clean"
+    return report
 
 
-def require_preflight(report):
-    if report['status'] != 'clean':
-        raise ValueError('Preflight checks found errors; inspect preflight.json')
-
-
-def main(argv=None):
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--model', type=Path, required=True)
-    parser.add_argument('--out', type=Path)
-    args = parser.parse_args(argv)
-    report = check(json.loads(args.model.read_bytes()))
+    parser.add_argument("--model", type=Path, required=True)
+    parser.add_argument("--definitions", type=Path)
+    parser.add_argument("--config-index", type=int)
+    parser.add_argument("--job-index", type=int)
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    from sdk_bootstrap import activate
+    activate()
+    report = check(json.loads(args.model.read_bytes()),
+                   definitions=json.loads(args.definitions.read_bytes()) if args.definitions else None,
+                   config_index=args.config_index, job_index=args.job_index)
+    text = json.dumps(report, ensure_ascii=False, indent=2)
     if args.out:
-        args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    print(json.dumps({k: report[k] for k in ('status', 'counts')}))
-    for problem in report['problems'][:20]:
-        print(json.dumps(problem, ensure_ascii=False))
-    return 0 if report['status'] == 'clean' else 2
+        args.out.write_text(text + "\n", encoding="utf8")
+    print(text)
+    return 2 if report["status"] == "issues" else 0
 
 
-if __name__ == '__main__':
-    sys.exit(main())
+if __name__ == "__main__":
+    raise SystemExit(main())

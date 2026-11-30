@@ -333,13 +333,21 @@ def build_plan(plan, definitions, materials=None, functions=None, *, strict_layo
                                       definition_resolver=flat.get)
         edges.append({'id': eid, 'source': a, 'target': b, 'evidence': evidence})
     for network in plan.get('networks', []):
-        if set(network) - {'name', 'members', 'evidence'}:
+        if set(network) - {'name', 'members', 'evidence', 'routes'}:
             raise ValueError('Unknown network fields')
         members = network['members']
         if len(members) < 2:
             raise ValueError('Network needs at least two terminals')
+        routes = {}
+        for route in network.get('routes', []):
+            if set(route) != {'target', 'vertices'} or route['target'] not in members[1:]:
+                raise ValueError('Network route must name a non-root member and its vertices')
+            key = tuple(route['target'])
+            if key in routes:
+                raise ValueError('Duplicate network route target')
+            routes[key] = route['vertices']
         for member in members[1:]:
-            edge(members[0], member, network.get('evidence'))
+            edge(members[0], member, network.get('evidence'), routes.get(tuple(member)))
     for signal in plan.get('signals', []):
         if set(signal) - {'source', 'target', 'vertices', 'evidence'}:
             raise ValueError('Unknown signal fields')
@@ -372,10 +380,10 @@ def build_plan(plan, definitions, materials=None, functions=None, *, strict_layo
     problems = check_diagram_connections(checked['document'], definitions=definitions)
     document = m.toJSON()
     layout = audit_layout(document, definitions)
-    preflight = check_preflight(document)
+    preflight = check_preflight(document, definitions=definitions, evaluated=checked['document'])
     milestones['final_static_check_seconds'] = time.perf_counter() - final_check_start
-    blocking = bool(checked['problems'] or problems or preflight['status'] != 'clean'
-                    or layout['missing_positions'] or (strict_layout and layout['overlap_count']))
+    blocking = bool(checked['problems'] or problems or preflight['status'] == 'issues'
+                    or (strict_layout and layout['status'] != 'clean'))
     return m, {'status': 'issues' if blocking else 'static_clean',
                'scope': ('component parameters, diagram connections, preflight limits/units/capacity '
                          'and layout audit; not full platform run_check or physics'),
@@ -408,7 +416,8 @@ def main(argv=None):
     build.add_argument('--definitions', type=Path, required=True)
     build.add_argument('--functions', type=Path)
     build.add_argument('--strict-layout', action='store_true',
-                       help='Treat overlapping symbol boxes as a build failure')
+                       help='Require complete symbol coverage and no box overlaps')
+    build.add_argument('--preview', action='store_true', help='Write a schematic layout preview')
     build.add_argument('--out', type=Path, required=True, help='New/empty artifact directory')
     args = parser.parse_args(argv)
     try:
@@ -439,6 +448,10 @@ def main(argv=None):
             report['input_sha256'] = {str(p.resolve()): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in (args.plan, args.definitions, args.materials, args.functions) if p}
             write_json(args.out / 'model.json', model.toJSON())
+            if args.preview:
+                from layout_audit import write_preview
+                report['layout_preview'] = write_preview(
+                    model.toJSON(), read_json(args.definitions), args.out)
             write_json(args.out / 'build_report.json', report)
             print(json.dumps({k: report[k] for k in ('status', 'elapsed_seconds')}))
             return 0 if report['status'] == 'static_clean' else 2

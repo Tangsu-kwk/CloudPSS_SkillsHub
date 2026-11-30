@@ -36,16 +36,7 @@
 - 对依赖长度或基值的参数，记录原量、定义单位、折算及写入值。线路的全长阻抗、单位长度阻抗、容性电抗和电纳分别按字段定义处理。
 - 对多设备汇集或等值，按实际工况回读各成员与聚合有功/无功，核对分项是否遗漏。计算后检查功率平衡与连续触限，将由假设限值主导的结论标明。
 
-前三项中可离线判定的部分由 `scripts/preflight_checks.py --model <模型.json> --out <目录>/preflight.json` 执行，`project_task.py check/save/run` 与单次、批量运行入口在提交前自动调用，非 `clean` 时拦截：
-
-| 检查码 | 触发条件 |
-| --- | --- |
-| `node_without_bus` / `island_without_reference` | 潮流节点模型没有母线邻居；分区内没有电压参考源 |
-| `invalid_q_limits` / `missing_v_bounds` / `pv_without_voltage` | 上下限倒置、缺项，或 PV 节点没有 `pf_V` |
-| `suspected_unit_mix` | 线路 `R1`／`Xl1`／`Xc1` 落在单位长度量级之外（例如把全长阻抗填进按 Length 折算的字段） |
-| `capacity_mismatch` / `operating_point_differs` | 标签声明的 MW 与容量类参数不符（error）／与运行点不符（warning） |
-
-报告中的 `line_unit_evidence` 与 `capacity_reconciliation` 保留逐实例的原量、折算和偏差，可直接抄入任务记录。该脚本只覆盖结构、限值与量级；收敛性、平衡和各成员实际注入仍需按上述三项在运行后核对。
+单独复核时运行 `scripts/preflight_checks.py --model <模型.json> --definitions <定义.json> --job-index <索引> --config-index <索引>`。保存和运行入口复用 SDK 求值结果。支持的潮流函数才启用专项规则，实际生效的数值上下限倒置返回 `issues`。直连母线、共享节点与线路量级提示需结合有效端点、实际定义和材料复核。容量按来源表与聚合成员核对，显示标签只用于定位。
 
 ## 按任务目标验收
 

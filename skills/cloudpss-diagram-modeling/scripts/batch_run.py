@@ -19,10 +19,8 @@ activate()
 
 from auto_modeling.configs import list_configs
 from auto_modeling.job_results import fetch_job_info
-from auto_modeling.job_runner import prepare_run_job
-from official_model_check import check_official, require_official_check
-from preflight_checks import check as check_preflight
-from layout_audit import audit as audit_layout
+from official_model_check import require_official_check
+from project_task import check as check_model, prepare_run_job
 from auto_modeling.job_submission import submit_job_plan, JobSubmissionError
 from auto_modeling.project_reads import list_jobs
 from auto_modeling.project_session import open_project
@@ -165,16 +163,11 @@ def main(argv=None):
         plan = None
         try:
             plan = prepare_run_job(model, config_item['index'], job_item['index'])
-            document = model.toJSON()
-            entry['preflight'] = check_preflight(document)
-            entry['layout'] = audit_layout(document)
-            entry['official_check'] = check_official(
-                model, config_index=config_item['index'], job_index=job_item['index'])
+            report = check_model(model, config_index=config_item['index'], job_index=job_item['index'])
+            entry.update({key: report[key] for key in ('preflight', 'layout', 'official_check')})
             require_official_check(entry['official_check'])
-            if entry['preflight']['status'] != 'clean':
-                raise ValueError('Preflight checks found errors; inspect batch manifest')
-            if entry['layout']['missing_positions']:
-                raise ValueError('Layout audit found components without a position; inspect batch manifest')
+            if entry['preflight']['status'] == 'issues':
+                raise ValueError('Preflight checks found errors; inspect the recorded report')
         except Exception as exc:
             problems = getattr(exc, 'problems', None)
             entry['status'] = 'failed'

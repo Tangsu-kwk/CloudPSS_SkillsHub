@@ -78,7 +78,7 @@ $python = Join-Path $task '.venv/Scripts/python.exe' # Linux/macOS 为 .venv/bin
 | --- | --- |
 | components | 必填 logical_id、canvas、position；definition、args、pins、label 可从材料继承。args/pins 逐键覆盖，不删除材料字段；覆盖已有值须 evidence，报告保留前后值。定义冲突需先解决材料。未知旧参数应在有依据的材料适配中明确移除并留记录，不静默丢弃 |
 | size / angle / flip | 可选 size={width,height}、angle=有限角度、flip=布尔镜像。使用前端字段 angle/flip，不用 rotation/flipX/flipY；这里只验证存储，外观需单独验收 |
-| networks | 电气公共节点成员，按星形生成边以保持网络等价，不还原每段视觉折线。每项须 evidence，端点须同图纸 |
+| networks | 电气公共节点成员，默认按星形生成边。可传 `routes: [{"target":["逻辑实例","端口"],"vertices":[{"x":100,"y":200}]}]` 为指定非首成员的边设置折点。每项须 evidence，端点须同一画布 |
 | signals | source/target 为 [逻辑ID,字符串端口key]，须 evidence，可选 vertices=[{x,y},…]；不自动补反向边 |
 | unresolved | 未解决的关键事实。非空时拒绝构建；另写已明确区域的局部计划，不能清空疑问假装完整 |
 | parameter_groups | [{name,items:[{key,type,value,…公开参数选项}]}]，先定义表达式需要的项目参数 |
@@ -109,10 +109,12 @@ $python = Join-Path $task '.venv/Scripts/python.exe' # Linux/macOS 为 .venv/bin
 
 按图交付时，先标定主要设备的相对方位、汇集层级和并行通道。构建后检查元件位置是否齐全，按实际符号尺寸和旋转状态核对包围范围，检查并行边或折线是否穿压无关设备。缺少可用尺寸或网页渲染时在任务记录注明验证范围。纯图面调整前后比较端点、参数、定义和方案；电气数据有变化时复验受影响的计算。
 
-`build` 自动运行 `scripts/layout_audit.py`（尺寸取自 `--definitions` 的 `graphic.width/height`，缺尺寸的定义列入 `unknown_symbol_sizes` 且不参与重叠判定），报告 `missing_positions`、`overlap_count`、`canvas_extent` 与逐对重叠实例。缺位置一律判 `issues`；重叠默认只记录，交付图纸加 `--strict-layout` 使其成为失败条件。单独复查已有模型：
+`build --preview` 为可绘制的每个画布输出 `layout-preview-*.svg`。对照原图看主要设备相对方位、并行回路和长边是否遮挡无关设备。预览按符号中心近似端点，保留配置的折点。需要确认精确端口位置时查看实际画布。
+
+外框审计按画布比较，优先读实例尺寸，其次读定义尺寸，并按实例角度计算外框。报告包含已检查数量、无效位置及未知尺寸。按图交付时可启用 `--strict-layout`，要求覆盖完整且外框无重叠。单独复查已有模型：
 
 ```powershell
-& $python -X utf8 -B (Join-Path $skill 'scripts/layout_audit.py') --model build01/model.json --definitions definitions.json --out build01/layout.json --strict-layout
+& $python -X utf8 -B (Join-Path $skill 'scripts/layout_audit.py') --model build01/model.json --definitions definitions.json --out build01/layout.json
 ```
 
 退出码 0 表示位置齐全且无重叠，2 表示发现问题。该审计只比较符号外框，直线或折线穿过无关设备需在渲染画布上人工确认；并行回路是否难以区分同样属于人工判据。
