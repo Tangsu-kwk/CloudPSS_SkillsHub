@@ -1,0 +1,10 @@
+{
+  "name": "cloudpss-sdk-modeling",
+  "version": "0.1.0",
+  "description": "CloudPSS SDK 建模智能体（开发中，内容于 sdk-modeling-single-skill 分支合并后填充）。",
+  "author": {
+    "name": "CloudPSS Team"
+  },
+  "license": "Internal Use Only",
+  "repository": "https://github.com/Tangsu-kwk/CloudPSS_SkillsHub"
+}

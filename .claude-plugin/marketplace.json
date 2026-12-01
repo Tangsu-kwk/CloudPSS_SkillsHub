@@ -1,0 +1,20 @@
+{
+  "name": "cloudpss-skills-marketplace",
+  "owner": {
+    "name": "CloudPSS Team"
+  },
+  "plugins": [
+    {
+      "name": "short-circuit-analysis",
+      "source": "./plugins/short-circuit-analysis",
+      "description": "短路电流智能体：模型准备、短路分析、EMT 仿真与报告生成。",
+      "version": "1.1.0"
+    },
+    {
+      "name": "cloudpss-sdk-modeling",
+      "source": "./plugins/cloudpss-sdk-modeling",
+      "description": "CloudPSS SDK 建模智能体（开发中）。",
+      "version": "0.1.0"
+    }
+  ]
+}

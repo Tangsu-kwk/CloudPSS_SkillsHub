@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# 为各插件创建指向根 skills/ 的符号链接（幂等，可重复执行）。
+#
+# Windows 前置条件（二选一）：
+#   1. 开启"开发者模式"：设置 → 系统 → 开发者选项 → 打开；
+#   2. 或在管理员终端运行本脚本。
+# macOS / Linux / 已开启开发者模式的 git-bash 直接运行：bash setup-symlinks.sh
+#
+# 提交前自检：git ls-files --stage | grep 120000
+#   （120000 = git 以符号链接记录；若看到实际文件内容说明链接没建成，勿提交副本）
+
+set -euo pipefail
+cd "$(dirname "$0")"
+export MSYS=winsymlinks:nativestrict
+
+link() {
+  local target="$1" path="$2"
+  if [ -L "$path" ]; then
+    echo "已是符号链接，跳过: $path"
+    return
+  fi
+  if [ -e "$path" ]; then
+    echo "错误: $path 已存在且不是符号链接，请先手动处理" >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$path")"
+  ln -s "$target" "$path"
+  echo "已创建: $path -> $target"
+}
+
+# 插件 -> 共享 skills。一律使用相对路径，保证 clone 后链接仍然有效。
+link ../../skills plugins/short-circuit-analysis/skills
+
+# cloudpss-sdk-modeling 插件：等内容从 sdk-modeling-single-skill 分支合并进
+# 根 skills/ 后，取消下一行注释再运行：
+# link ../../skills/cloudpss-sdk-modeling plugins/cloudpss-sdk-modeling/skills/cloudpss-sdk-modeling
+
+echo
+echo "完成。验证读取链路：cat plugins/short-circuit-analysis/skills/short-circuit-analysis/SKILL.md | head -3"
