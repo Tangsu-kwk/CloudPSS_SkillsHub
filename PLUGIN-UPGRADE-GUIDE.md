@@ -23,8 +23,8 @@ CloudPSS_SkillsHub/                     ← 插件市场（marketplace）
 └── plugins/
     ├── short-circuit-analysis/         ← 插件1：短路电流智能体
     │   ├── .claude-plugin/plugin.json  ← 唯一必需文件
-    │   ├── skills -> ../../skills      ← 符号链接
-    │   ├── commands/                   ← 4 条斜杠命令
+    │   ├── skills/                    ← 3 个指向根 skills/ 的符号链接
+    │   ├── commands/                   ← 3 条斜杠命令
     │   ├── hooks/ + scripts/hooks/     ← 产物校验提醒钩子
     │   ├── agents/emt-analyst.md       ← 全链路子代理
     │   ├── scripts/                    ← simbot_regression.py / verify_short_circuit_artifacts.py
@@ -36,9 +36,9 @@ CloudPSS_SkillsHub/                     ← 插件市场（marketplace）
 
 | 文件 | 作用 |
 |---|---|
-| `plugins/short-circuit-analysis/.claude-plugin/plugin.json` | 插件清单：name=short-circuit-analysis，v1.1.0 |
-| `skills -> ../../skills` | 符号链接：4 个 Skill 的单一真身在根 `skills/`，插件零复制 |
-| `commands/prepare-model.md` 等 4 个 | 斜杠命令，分别指向 4 个核心 Skill |
+| `plugins/short-circuit-analysis/.claude-plugin/plugin.json` | 插件清单：name=short-circuit-analysis，v1.1.1 |
+| `skills/<skill-id>` | 分别引用模型准备、短路分析和报告生成三个 Skill。识图建模仍在根 `skills/`。 |
+| `commands/prepare-model.md` 等 3 个 | 斜杠命令，分别指向 3 个核心 Skill |
 | `agents/emt-analyst.md` | 子代理：串联"准备→分析→报告"全链路 |
 | `hooks/hooks.json` + `scripts/hooks/post_edit_verify.py` | PostToolUse 钩子：改了分析产物时提醒重跑 verify 脚本。仅 Claude Code / OpenHands 运行时生效，SimBot 不执行 |
 | `.mcp.json` | 刻意未提供：现有架构走 Python SDK 直连，不依赖 MCP 转发 |
@@ -49,10 +49,10 @@ CloudPSS_SkillsHub/                     ← 插件市场（marketplace）
 
 - **根 `skills/` 是唯一真身**：改一处，所有插件立即生效；SimBot 从 main 拉取根
   `skills/` 的约定完全不用改。
-- **插件内是相对路径符号链接**（`skills -> ../../skills`），git 原生跟踪（mode 120000），
+- **插件内是相对路径符号链接**（`skills/<skill-id> -> ../../../skills/<skill-id>`），git 原生跟踪（mode 120000），
   clone 后自动可用（macOS / Linux）。
 - **Windows 注意**：创建/检出符号链接需要"开发者模式"或管理员权限；未开启时链接会退化
-  为文本文件。开启后运行 `bash setup-symlinks.sh`（幂等）即可修复。提交前用
+  为文本文件。开启后以 `git -c core.symlinks=true clone …` 重新检出，再运行 `bash setup-symlinks.sh` 自检。提交前用
   `git ls-files --stage | grep 120000` 自检，防止把副本当真身提交。
 - 链接方向说明：真身在根、链接在插件内，这样即使某台机器链接失效，根 `skills/` 依然完整，
   SimBot 与人工维护不受影响。
@@ -72,14 +72,16 @@ CloudPSS_SkillsHub/                     ← 插件市场（marketplace）
 ## 五、跨平台验证步骤
 
 1. Claude Code：`/plugin marketplace add Tangsu-kwk/CloudPSS_SkillsHub` →
-   `/plugin install short-circuit-analysis` → 确认 `/short-circuit` 命令与 emt-analyst 出现。
+   `/plugin install short-circuit-analysis` → 确认 `/short-circuit-analysis:short-circuit` 命令与 emt-analyst 出现。
 2. OpenHands SDK（Python 3.12+，`pip install openhands-sdk`）：
    ```python
    from openhands.sdk.plugin import Plugin
    plugin = Plugin.load("./plugins/short-circuit-analysis")   # 按插件目录加载
-   print(plugin.skills)   # 应列出 4 个 skill
+   print([skill.name for skill in plugin.skills])  # 应列出 3 个 Skill
+   print([command.name for command in plugin.commands])  # 应列出 3 条命令
    print(plugin.hooks)    # 应读到 PostToolUse 配置
    ```
+   SimBot 按照 Profile 单独挂载插件时，可使用 README 中的 `PluginSource`。斜杠菜单以当前会话的 `/skills` 返回为准。
 3. WorkBuddy：把某个 `skills/<id>/` 目录复制到 `~/.workbuddy/skills/<id>/` 测试触发；
    WorkBuddy 消费 AgentSkills 规范的 Skill，不消费 plugin 清单。
 4. SimBot：从 main 根 `skills/` 拉取，行为与改造前完全一致，验证一次挂载无异常即可。

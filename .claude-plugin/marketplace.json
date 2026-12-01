@@ -7,13 +7,13 @@
     {
       "name": "short-circuit-analysis",
       "source": "./plugins/short-circuit-analysis",
-      "description": "短路电流智能体：模型准备、短路分析、EMT 仿真与报告生成。",
-      "version": "1.1.0"
+      "description": "\u77ed\u8def\u7535\u6d41\u667a\u80fd\u4f53\uff1a\u6a21\u578b\u51c6\u5907\u3001\u77ed\u8def\u5206\u6790\u3001EMT \u4eff\u771f\u4e0e\u62a5\u544a\u751f\u6210\u3002",
+      "version": "1.1.1"
     },
     {
       "name": "cloudpss-sdk-modeling",
       "source": "./plugins/cloudpss-sdk-modeling",
-      "description": "CloudPSS SDK 建模智能体（开发中）。",
+      "description": "CloudPSS SDK \u5efa\u6a21\u667a\u80fd\u4f53\uff08\u5f00\u53d1\u4e2d\uff09\u3002",
       "version": "0.1.0"
     }
   ]

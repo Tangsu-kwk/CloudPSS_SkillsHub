@@ -1,6 +1,6 @@
 {
   "name": "short-circuit-analysis",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "短路电流智能体：CloudPSS 模型准备、短路分析、EMT 仿真与报告生成。",
   "author": {
     "name": "CloudPSS Team"

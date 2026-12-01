@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 为各插件创建指向根 skills/ 的符号链接（幂等，可重复执行）。
+# 按插件所需的 Skill 创建相对符号链接。
 #
 # Windows 前置条件（二选一）：
 #   1. 开启"开发者模式"：设置 → 系统 → 开发者选项 → 打开；
@@ -16,6 +16,10 @@ export MSYS=winsymlinks:nativestrict
 link() {
   local target="$1" path="$2"
   if [ -L "$path" ]; then
+    if [ "$(readlink "$path")" != "$target" ]; then
+      echo "错误: $path 指向意外的目标，请核对 Git 中的链接" >&2
+      exit 1
+    fi
     echo "已是符号链接，跳过: $path"
     return
   fi
@@ -28,12 +32,14 @@ link() {
   echo "已创建: $path -> $target"
 }
 
-# 插件 -> 共享 skills。一律使用相对路径，保证 clone 后链接仍然有效。
-link ../../skills plugins/short-circuit-analysis/skills
+# 短路插件只引用这三个 Skill。
+for skill in cloudpss-aux-modeling short-circuit-analysis generate-simulation-report; do
+  link "../../../skills/$skill" "plugins/short-circuit-analysis/skills/$skill"
+done
 
 # cloudpss-sdk-modeling 插件：等内容从 sdk-modeling-single-skill 分支合并进
 # 根 skills/ 后，取消下一行注释再运行：
-# link ../../skills/cloudpss-sdk-modeling plugins/cloudpss-sdk-modeling/skills/cloudpss-sdk-modeling
+# link ../../../skills/cloudpss-sdk-modeling plugins/cloudpss-sdk-modeling/skills/cloudpss-sdk-modeling
 
 echo
 echo "完成。验证读取链路：cat plugins/short-circuit-analysis/skills/short-circuit-analysis/SKILL.md | head -3"
