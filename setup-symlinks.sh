@@ -37,6 +37,9 @@ for skill in cloudpss-aux-modeling short-circuit-analysis generate-simulation-re
   link "../../../skills/$skill" "plugins/short-circuit-analysis/skills/$skill"
 done
 
+# N-1 Analysis
+link ../../../skills/n-1-analysis plugins/n-1-analysis/skills/n-1-analysis
+
 # cloudpss-sdk-modeling 插件：等内容从 sdk-modeling-single-skill 分支合并进
 # 根 skills/ 后，取消下一行注释再运行：
 # link ../../../skills/cloudpss-sdk-modeling plugins/cloudpss-sdk-modeling/skills/cloudpss-sdk-modeling

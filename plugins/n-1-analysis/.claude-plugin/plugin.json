@@ -1,0 +1,9 @@
+{
+  "name": "n-1-analysis",
+  "version": "1.0.0",
+  "description": "CloudPSS N-1 static and transient analysis for single and batch contingencies.",
+  "author": {
+    "name": "CloudPSS Team"
+  },
+  "repository": "https://github.com/Tangsu-kwk/CloudPSS_SkillsHub"
+}
