@@ -14,4 +14,7 @@ SimBot 从本仓库 `main` 分支拉取 Skill 并挂载。
 
 现有 Skill 见 `skills/` 目录。
 
+# 新增Skill，用于智能体创建
+---
+
 新增 Skill 请从 Fork 向 `skills/extensions` 提 PR。提交步骤见[贡献指南](CONTRIBUTING.md)。
