@@ -1,8 +1,16 @@
 # Skill 入库审查
 
-PR 提到 `skills/extensions` 后，GitHub Actions 自动检查变更的 Skill。维护者添加 `openhands-review` 标签可追加内容审查。带标签的 PR 推送新提交后会重新审查。每次运行在 Actions 中上传 JSON 记录，包含审查的 head SHA。
+PR 提到 `skills/extensions` 后，GitHub Actions 自动检查变更的 Skill。维护者可在 Actions → Skill intake → Run workflow 选择 `main`，填写 PR 编号，启动 OpenHands 内容审查。报告记录运行时的 PR head SHA。PR 有新提交时，用同一编号重新运行内容审查。
 
-默认通过 OpenHands SDK 使用 GitHub Models GPT-4.1。使用自有模型时，在仓库的 Actions Secrets 配置 `SKILL_REVIEW_API_KEY`，在 Actions Variables 配置 `SKILL_REVIEW_MODEL`（例如 `openai/<model>`）及可选的 `SKILL_REVIEW_BASE_URL`。配置的模型服务需能够从 GitHub runner 访问，并接收待审的 Skill 源码。结构检查独立运行。模型不可用或输出校验失败时，内容审查步骤失败并留下待补证据结果。
+在仓库 Settings → Secrets and variables → Actions 配置以下三项。模型服务需能从 GitHub runner 访问。
+
+| 类型 | 名称 | 值 |
+| --- | --- | --- |
+| Secret | `SKILL_REVIEW_API_KEY` | 你的模型服务 Token |
+| Variable | `SKILL_REVIEW_MODEL` | OpenHands SDK 使用的模型 ID。OpenAI 兼容接口填写 `openai/<模型名>` |
+| Variable | `SKILL_REVIEW_BASE_URL` | 模型服务 API 基址，例如 `https://api.example.com/v1` |
+
+内容审查启动时会检查三项是否齐备，并列出缺失项。结构检查可独立运行。模型调用失败时，内容审查步骤失败并上传待补证据记录。
 
 候选文件从 Git 对象读取。流水线使用目标分支的规则和脚本，候选脚本、依赖和 wheel 留待单独验收。维护者根据报告和 PR 附带的用例结果决定是否入库。
 
