@@ -135,18 +135,9 @@ def parse_review(raw, files):
 
 
 def review(package, rules):
-    key = os.environ.get("SKILL_REVIEW_API_KEY")
-    model = os.environ.get("SKILL_REVIEW_MODEL")
-    url = os.environ.get("SKILL_REVIEW_BASE_URL") or None
-    if key or model or url:
-        if not key or not model:
-            raise RuntimeError("Incomplete reviewer model configuration")
-    else:
-        key = os.environ.get("GITHUB_MODELS_TOKEN")
-        model = "openai/gpt-4.1"
-        url = "https://models.github.ai/inference"
-    if not key:
-        raise RuntimeError("Missing reviewer model credentials")
+    key = os.environ["SKILL_REVIEW_API_KEY"]
+    model = os.environ["SKILL_REVIEW_MODEL"].strip()
+    url = os.environ["SKILL_REVIEW_BASE_URL"].strip()
 
     from openhands.sdk import LLM
     from openhands.sdk.llm import Message, TextContent
@@ -156,7 +147,7 @@ def review(package, rules):
     # Preserve the entry point, instructions and source. Report anything omitted.
     paths = sorted(files, key=lambda p: (not p.endswith("/SKILL.md"), PurePosixPath(p).suffix not in {".py", ".md"}, p))
     selected, omitted = {}, []
-    budget = 20_000 if url == "https://models.github.ai/inference" else MAX_TEXT_BYTES
+    budget = MAX_TEXT_BYTES
     for path in paths:
         size = len(files[path].encode("utf-8"))
         if size <= budget:
@@ -198,6 +189,11 @@ def main():
     args = parser.parse_args()
     if any(not re.fullmatch(r"[0-9a-f]{40}", rev) for rev in (args.base, args.head)):
         parser.error("base 和 head 必须是完整的 Git SHA")
+    if args.review:
+        missing = [name for name in ("SKILL_REVIEW_API_KEY", "SKILL_REVIEW_MODEL", "SKILL_REVIEW_BASE_URL")
+                   if not os.environ.get(name, "").strip()]
+        if missing:
+            parser.error("缺少 Reviewer 配置: " + ", ".join(missing))
     reports = []
     for name in changed_skills(args.base, args.head):
         package = inspect(args.head, name)
