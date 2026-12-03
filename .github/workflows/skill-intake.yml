@@ -67,7 +67,7 @@ jobs:
           OPENHANDS_SUPPRESS_BANNER: '1'
           LITELLM_LOCAL_MODEL_COST_MAP: 'True'
         run: |
-          python -m pip install openhands-sdk==1.35.0
+          python -m pip install openhands-sdk==1.35.0 fastmcp==3.4.4 litellm==1.91.1 openai==2.35.0
           python scripts/skill_intake.py "$(git rev-parse HEAD)" "$PR_HEAD" --report skill-review.json --review scripts/skill_review_prompt.txt
       - uses: actions/upload-artifact@v4
         if: always()
