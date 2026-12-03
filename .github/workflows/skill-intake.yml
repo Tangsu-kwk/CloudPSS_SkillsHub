@@ -1,51 +1,65 @@
 name: Skill intake
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [skills/extensions]
-    types: [opened, reopened, synchronize, labeled]
+    types: [opened, reopened, synchronize]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number targeting skills/extensions
+        required: true
+        type: string
 
 permissions:
   contents: read
-  models: read
 
 concurrency:
-  group: skill-intake-${{ github.event.pull_request.number }}
+  group: skill-intake-${{ github.event.pull_request.number || inputs.pr }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   intake:
-    if: github.event.action != 'labeled' || github.event.label.name == 'openhands-review'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      models: read
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: skills/extensions
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Fetch candidate objects without checking out candidate files
+      - name: Resolve candidate
+        id: candidate
         env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
-          test "$(git rev-parse FETCH_HEAD)" = "$PR_HEAD"
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]]
+          payload=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          head=$(jq -er 'select(.state == "open" and .base.ref == "skills/extensions") | .head.sha' <<< "$payload")
+          test -z "$EXPECTED_HEAD" || test "$head" = "$EXPECTED_HEAD"
+          git fetch --no-tags origin "refs/pull/$PR/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$head"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
       - name: Install validator dependency
         run: python -m pip install PyYAML==6.0.3
       - name: Check Skill structure
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: python scripts/skill_intake.py "$PR_BASE" "$PR_HEAD" --report skill-structure.json
+          PR_HEAD: ${{ steps.candidate.outputs.head }}
+        run: python scripts/skill_intake.py "$(git rev-parse HEAD)" "$PR_HEAD" --report skill-structure.json
       - name: Run OpenHands content review
-        if: contains(github.event.pull_request.labels.*.name, 'openhands-review')
+        if: github.event_name == 'workflow_dispatch'
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ steps.candidate.outputs.head }}
           GITHUB_MODELS_TOKEN: ${{ github.token }}
           SKILL_REVIEW_API_KEY: ${{ secrets.SKILL_REVIEW_API_KEY }}
           SKILL_REVIEW_MODEL: ${{ vars.SKILL_REVIEW_MODEL }}
@@ -54,11 +68,11 @@ jobs:
           LITELLM_LOCAL_MODEL_COST_MAP: 'True'
         run: |
           python -m pip install openhands-sdk==1.35.0
-          python scripts/skill_intake.py "$PR_BASE" "$PR_HEAD" --report skill-review.json --review scripts/skill_review_prompt.txt
+          python scripts/skill_intake.py "$(git rev-parse HEAD)" "$PR_HEAD" --report skill-review.json --review scripts/skill_review_prompt.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: skill-intake-${{ github.event.pull_request.head.sha }}
+          name: skill-intake-${{ steps.candidate.outputs.head || github.run_id }}
           path: |
             skill-structure.json
             skill-review.json
