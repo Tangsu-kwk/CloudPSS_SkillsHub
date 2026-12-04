@@ -58,13 +58,16 @@ def inspect(head, name):
     prefix = f"skills/{name}/"
     entries = tree(head, prefix)
     if not entries:
-        return {"skill": name, "status": "removed", "files": {}, "assets": [], "errors": []}
-    files, assets, errors = {}, [], []
+        return {"skill": name, "status": "removed", "files": {}, "assets": [],
+                "errors": [], "blocking_errors": []}
+    files, assets, errors, blocking_errors = {}, [], [], []
     if not SKILL_NAME.fullmatch(name):
-        errors.append("目录名需使用小写字母、数字及连字符")
+        blocking_errors.append("目录名需使用小写字母、数字及连字符")
     for path, (mode, oid) in entries.items():
         if mode not in {"100644", "100755"}:
             errors.append(f"{path} 不是普通文件，无法在 Skill 包内审查")
+            if path == prefix + "SKILL.md":
+                blocking_errors.append(f"{path} 不是可审查的普通文件")
             continue
         size = int(git("cat-file", "-s", oid))
         if size > MAX_TEXT_BYTES or PurePosixPath(path).suffix.lower() in {".whl", ".zip", ".png", ".jpg", ".pdf"}:
@@ -79,11 +82,11 @@ def inspect(head, name):
         front = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", files.get(entry, ""), re.S)
         metadata = yaml.safe_load(front.group(1)) if front else None
         if not isinstance(metadata, dict):
-            errors.append(f"{entry} 缺少有效的 YAML frontmatter")
+            blocking_errors.append(f"{entry} 缺少有效的 YAML frontmatter")
         elif metadata.get("name") != name or not isinstance(metadata.get("description"), str) or not metadata["description"].strip():
-            errors.append(f"{entry} 的 name 需与目录一致，description 需为非空字符串")
+            blocking_errors.append(f"{entry} 的 name 需与目录一致，description 需为非空字符串")
     except (ValueError, yaml.YAMLError) as exc:
-        errors.append(f"{entry} frontmatter 无法解析 ({type(exc).__name__})")
+        blocking_errors.append(f"{entry} frontmatter 无法解析 ({type(exc).__name__})")
 
     for path, content in files.items():
         if path.endswith(".py"):
@@ -108,7 +111,9 @@ def inspect(head, name):
                 if not exists:
                     errors.append(f"{path} 引用不存在的路径 {target}")
 
-    return {"skill": name, "status": "checked", "files": files, "assets": assets, "errors": errors}
+    errors = blocking_errors + errors
+    return {"skill": name, "status": "checked", "files": files, "assets": assets,
+            "errors": errors, "blocking_errors": blocking_errors}
 
 
 def parse_review(raw, files):
@@ -133,6 +138,8 @@ def parse_review(raw, files):
             raise ValueError("审查发现无法定位到候选文件")
         if finding["evidence"] not in content.splitlines()[line - 1]:
             raise ValueError("引用证据与候选文件不一致")
+        if finding.get("risk") not in {"high", "normal"}:
+            raise ValueError("审查发现缺少有效的风险等级")
     return result
 
 
@@ -226,12 +233,28 @@ def render_markdown(report):
     for item in report["skills"]:
         lines.extend(["", f"## {item['skill']}", ""])
         if item["status"] == "removed":
+            lines.append("入库建议：不适用，该 Skill 已移除。")
             lines.append("该 Skill 在候选提交中已移除。")
             continue
         errors = item["errors"]
+        review = item.get("review")
+        high_risk = bool(review and any(f.get("risk") == "high" for f in review.get("findings", [])))
+        if item.get("blocking_errors"):
+            advice = "暂不入库，缺少 Skill 必要结构"
+        elif review is None or review.get("error"):
+            advice = "暂缓决定，内容审查尚未完成"
+        elif high_risk:
+            advice = "建议暂缓入库，请先核实报告中的高危风险"
+        elif errors or review.get("findings"):
+            advice = "可入库，附改进建议"
+        elif review["verdict"] == "needs_evidence" or review.get("unverified"):
+            advice = "可入库，部分内容尚未核实"
+        else:
+            advice = "可入库"
+        lines.append(f"入库建议：{advice}。最终由维护者决定。")
+        lines.append("")
         lines.append("结构检查：未通过。" if errors else "结构检查：通过。")
         lines.extend(f"- {error}" for error in errors)
-        review = item.get("review")
         if review is None:
             lines.extend(["", "内容审查：未执行。"])
             continue
@@ -247,7 +270,8 @@ def render_markdown(report):
                 detail += f" (HTTP {review['http_status']})"
             lines.append(f"- 执行错误：{detail}")
         for finding in review.get("findings", []):
-            lines.extend(["", f"- {finding['path']}:{finding['line']}",
+            risk = "高危风险，需核实" if finding.get("risk") == "high" else "改进建议"
+            lines.extend(["", f"- {risk}：{finding['path']}:{finding['line']}",
                           f"  - 场景：{finding['scenario']}",
                           f"  - 影响：{finding['impact']}",
                           f"  - 证据：{finding['evidence']}"])
