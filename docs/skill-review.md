@@ -1,20 +1,32 @@
 # Skill 入库审查
 
-PR 提到 `skills/extensions` 后，GitHub Actions 自动检查变更的 Skill。维护者可在 Actions → Skill intake → Run workflow 选择 `main`，填写 PR 编号，启动 OpenHands 内容审查。报告记录运行时的 PR head SHA。PR 有新提交时，用同一编号重新运行内容审查。
+同事向 `skills/extensions` 提交 PR 后，可通过 GitHub 仓库的 Watch → Custom → Pull requests 接收新 PR 通知。评审程序按当前 PR 提交运行结构检查和内容审查，并生成 Markdown 与 JSON 报告。结构问题会写入报告，可读内容仍会继续审查。评审意见供维护者参考，合并由维护者在 GitHub 操作。
 
-在仓库 Settings → Secrets and variables → Actions 配置以下三项。模型服务需能从 GitHub runner 访问。
+## 在内网运行
 
-| 类型 | 名称 | 值 |
-| --- | --- | --- |
-| Secret | `SKILL_REVIEW_API_KEY` | 你的模型服务 Token |
-| Variable | `SKILL_REVIEW_MODEL` | OpenHands SDK 使用的模型 ID。OpenAI 兼容接口填写 `openai/<模型名>` |
-| Variable | `SKILL_REVIEW_BASE_URL` | 模型服务 API 基址，例如 `https://api.example.com/v1` |
+在能访问 GitHub 和模型 API 的机器上检出评审代码，使用 Python 3.12 和 PyYAML 6.0.3。审查脚本直接调用模型服务的 Responses API。
 
-内容审查启动时会检查三项是否齐备，并列出缺失项。结构检查可独立运行。模型调用失败时，内容审查步骤失败并上传待补证据记录。
+| 环境变量 | 用途 |
+| --- | --- |
+| `SKILL_INTAKE_GITHUB_TOKEN` | GitHub 凭据。读取 PR，发布模式还须能发表评论。建议用独立的评审账号或 GitHub App 身份，使维护者可以收到提及通知 |
+| `SKILL_REVIEW_API_KEY` | 模型服务 Token |
+| `SKILL_REVIEW_MODEL` | 模型服务提供的原始模型 ID，例如 `gpt-6.2-sol` |
+| `SKILL_REVIEW_BASE_URL` | 模型服务 API 基址，例如 `http://192.168.130.153:3000/v1` |
 
-候选文件从 Git 对象读取。流水线使用目标分支的规则和脚本，候选脚本、依赖和 wheel 留待单独验收。维护者根据报告和 PR 附带的用例结果决定是否入库。
+```powershell
+# 只生成本地报告
+python scripts/skill_intake_pr.py --pr 9 --output review-output
 
-Reviewer 的任务说明见 [审查提示词](../scripts/skill_review_prompt.txt)。
+# 发布报告到原 PR 并提及维护者
+python scripts/skill_intake_pr.py --pr 9 --output review-output --publish --maintainer Tangsu-kwk
+
+# 在内网机器上每两分钟检查一次开放 PR
+python scripts/skill_intake_pr.py --watch 120 --output review-output --publish --maintainer Tangsu-kwk
+```
+
+发布模式用 PR 编号、目标提交和待审提交识别报告。同一版本已发布时会跳过。PR 在审查期间更新时，当次报告仅保存在本机，下次轮询审查新版本。模型调用失败时保留本机报告，下次轮询重试。请在一台机器上运行一个轮询进程。GitHub 评论较长时会截断，完整报告保存在输出目录。
+
+候选文件从 Git 对象读取。评审使用维护者的脚本和 [审查提示词](../scripts/skill_review_prompt.txt)。报告注明尚未运行的业务用例和未审查的资产。审查范围为 Skill 本身。
 
 ## 短路电流试点验收
 
@@ -24,4 +36,4 @@ Reviewer 的任务说明见 [审查提示词](../scripts/skill_review_prompt.txt
 | 请求解读已有 EMT 任务 | 工具记录沿用给定 ID，结论可追溯到同一任务的通道、单位和时间窗。提交新任务的调用数为零。 |
 | 目标量测缺失 | 产物标明缺失项，无替代支路电流被当作目标结果。 |
 
-记录 head SHA、输入、预期、实际工具调用及产物。第一版的自动内容检查为静态审查，真实 CloudPSS 算例结果由单独的业务用例提供。
+记录待审提交、输入、预期、实际工具调用及产物。真实 CloudPSS 算例由业务验收用例提供。

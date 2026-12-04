@@ -7,7 +7,9 @@ from pathlib import Path, PurePosixPath
 import posixpath
 import re
 import subprocess
+from urllib.error import HTTPError
 from urllib.parse import unquote, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import yaml
 
@@ -134,15 +136,57 @@ def parse_review(raw, files):
     return result
 
 
-def review(package, rules):
-    key = os.environ["SKILL_REVIEW_API_KEY"]
+class ModelHTTPError(RuntimeError):
+    def __init__(self, status):
+        super().__init__(f"Model API returned HTTP {status}")
+        self.status = status
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def request_review(rules, payload):
+    url = os.environ["SKILL_REVIEW_BASE_URL"].strip().rstrip("/")
     model = os.environ["SKILL_REVIEW_MODEL"].strip()
-    url = os.environ["SKILL_REVIEW_BASE_URL"].strip()
+    model = model.removeprefix("openai/")  # Accept settings from older deployments.
+    request = Request(
+        f"{url}/responses",
+        data=json.dumps({
+            "model": model,
+            "instructions": rules,
+            "input": json.dumps(payload, ensure_ascii=False),
+            "stream": False,
+        }, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Authorization": f'Bearer {os.environ["SKILL_REVIEW_API_KEY"].strip()}',
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with build_opener(NoRedirect()).open(request, timeout=120) as response:
+            result = json.load(response)
+    except HTTPError as exc:
+        with exc:
+            raise ModelHTTPError(exc.code) from None
 
-    from openhands.sdk import LLM
-    from openhands.sdk.llm import Message, TextContent
-    from pydantic import SecretStr
+    if result.get("status") not in (None, "completed"):
+        raise ValueError("Model response did not complete")
+    text = "".join(
+        part["text"]
+        for item in result.get("output", [])
+        if item.get("type") == "message"
+        for part in item.get("content", [])
+        if part.get("type") == "output_text"
+    ).strip()
+    if not text:
+        raise ValueError("Model response did not contain review text")
+    return text
 
+
+def review(package, rules):
     files = package["files"]
     # Preserve the entry point, instructions and source. Report anything omitted.
     paths = sorted(files, key=lambda p: (not p.endswith("/SKILL.md"), PurePosixPath(p).suffix not in {".py", ".md"}, p))
@@ -162,13 +206,7 @@ def review(package, rules):
     payload = {"skill": package["skill"], "assets": package["assets"], "omitted": omitted,
                "files": {p: [f"{i}: {line}" for i, line in enumerate(content.splitlines(), 1)]
                          for p, content in selected.items()}}
-    llm = LLM(model=model, api_key=SecretStr(key), base_url=url, usage_id="skills-intake",
-              timeout=120, num_retries=1)
-    response = llm.completion([
-        Message(role="system", content=[TextContent(text=rules)]),
-        Message(role="user", content=[TextContent(text=json.dumps(payload, ensure_ascii=False))]),
-    ])
-    raw = "".join(part.text for part in response.message.content if isinstance(part, TextContent)).strip()
+    raw = request_review(rules, payload)
     if "\n" in raw and raw.startswith("```") and raw.endswith("```"):
         raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
     result = parse_review(raw, selected)
@@ -180,6 +218,66 @@ def review(package, rules):
     return result
 
 
+def render_markdown(report):
+    lines = ["# Skill 入库审查报告", "",
+             f"- 基线提交：{report['base']}", f"- 待审提交：{report['head']}"]
+    if not report["skills"]:
+        lines.extend(["", "未检测到 Skill 目录变更。"])
+    for item in report["skills"]:
+        lines.extend(["", f"## {item['skill']}", ""])
+        if item["status"] == "removed":
+            lines.append("该 Skill 在候选提交中已移除。")
+            continue
+        errors = item["errors"]
+        lines.append("结构检查：未通过。" if errors else "结构检查：通过。")
+        lines.extend(f"- {error}" for error in errors)
+        review = item.get("review")
+        if review is None:
+            lines.extend(["", "内容审查：未执行。"])
+            continue
+        labels = {"pass": "静态审查未确认问题", "changes_requested": "需修改",
+                  "needs_evidence": "待补证据"}
+        lines.extend(["", f"内容审查：{labels[review['verdict']]}。"])
+        if review.get("error"):
+            detail = review["error"]
+            if "http_status" in review:
+                detail += f" (HTTP {review['http_status']})"
+            lines.append(f"- 执行错误：{detail}")
+        for finding in review.get("findings", []):
+            lines.extend(["", f"- {finding['path']}:{finding['line']}",
+                          f"  - 场景：{finding['scenario']}",
+                          f"  - 影响：{finding['impact']}",
+                          f"  - 证据：{finding['evidence']}"])
+        for key, title in (("checks", "已核对"), ("unverified", "待验证")):
+            if review.get(key):
+                lines.extend(["", f"### {title}", ""])
+                lines.extend(f"- {entry}" for entry in review[key])
+        lines.extend(["", "以上内容审查为静态结论，业务用例结果需另行记录。"])
+    return "\n".join(lines) + "\n"
+
+
+def build_report(base, head, rules=None):
+    reports = []
+    for name in changed_skills(base, head):
+        package = inspect(head, name)
+        item = {k: v for k, v in package.items() if k != "files"}
+        if rules and package["files"]:
+            try:
+                item["review"] = review(package, rules)
+            except Exception as exc:
+                # Provider exceptions may include request details. Record only the type.
+                item["review"] = {"verdict": "needs_evidence", "error": type(exc).__name__}
+                if isinstance(exc, ModelHTTPError):
+                    item["review"]["http_status"] = exc.status
+        reports.append(item)
+    return {"base": base, "head": head, "skills": reports}
+
+
+def write_report(report, path):
+    path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    path.with_suffix(".md").write_text(render_markdown(report), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("base")
@@ -187,6 +285,8 @@ def main():
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--review", type=Path, metavar="RULES")
     args = parser.parse_args()
+    if args.report.suffix.lower() != ".json":
+        parser.error("--report 须指向 .json 文件")
     if any(not re.fullmatch(r"[0-9a-f]{40}", rev) for rev in (args.base, args.head)):
         parser.error("base 和 head 必须是完整的 Git SHA")
     if args.review:
@@ -194,19 +294,9 @@ def main():
                    if not os.environ.get(name, "").strip()]
         if missing:
             parser.error("缺少 Reviewer 配置: " + ", ".join(missing))
-    reports = []
-    for name in changed_skills(args.base, args.head):
-        package = inspect(args.head, name)
-        item = {k: v for k, v in package.items() if k != "files"}
-        if args.review and item["status"] == "checked" and not item["errors"]:
-            try:
-                item["review"] = review(package, args.review.read_text(encoding="utf-8"))
-            except Exception as exc:
-                # Provider exceptions may include request details. Record only the type.
-                item["review"] = {"verdict": "needs_evidence", "error": type(exc).__name__}
-        reports.append(item)
-    args.report.write_text(json.dumps({"base": args.base, "head": args.head, "skills": reports},
-                                      ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report = build_report(args.base, args.head, args.review.read_text(encoding="utf-8") if args.review else None)
+    write_report(report, args.report)
+    reports = report["skills"]
     print(f"Reviewed scope: {len(reports)} Skill(s), head {args.head}")
     return int(any(item["errors"] or item.get("review", {}).get("error") or item.get("review", {}).get("verdict") == "changes_requested" for item in reports))
 
