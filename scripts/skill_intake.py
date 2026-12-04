@@ -235,9 +235,12 @@ def render_markdown(report):
         if review is None:
             lines.extend(["", "内容审查：未执行。"])
             continue
-        labels = {"pass": "静态审查未确认问题", "changes_requested": "需修改",
-                  "needs_evidence": "待补证据"}
-        lines.extend(["", f"内容审查：{labels[review['verdict']]}。"])
+        labels = {"pass": "没发现需要修改的问题", "changes_requested": "发现问题，建议修改",
+                  "needs_evidence": "有些内容还没核实"}
+        result_label = "审查未完成" if review.get("error") else labels[review["verdict"]]
+        lines.extend(["", f"审查结果：{result_label}。"])
+        if review["verdict"] == "needs_evidence" and not review.get("error"):
+            lines.append("缺少测试或有内容没核实，可以继续考虑入库；请维护者查看下方清单后决定。")
         if review.get("error"):
             detail = review["error"]
             if "http_status" in review:
