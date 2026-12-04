@@ -2,4 +2,4 @@
 
 审查 short-circuit-analysis 时，核对目标未明确时等待用户选择、续读已有任务时沿用任务 ID，以及量测缺失时的处理。用户已明确指向唯一候选时可以继续。已确认的问题需给出具体触发场景和影响。只报告有证据的问题。
 
-输出一个 JSON 对象。verdict 为 pass、changes_requested 或 needs_evidence。findings 是数组，每条包含 path、line（输入所列的行号）、scenario、impact 和 evidence（该行中逐字引用的一段文本）。checks 和 unverified 为字符串数组。checks 记录实际核对的路径与判断，unverified 记录仍需运行的用例。pass 表示本次静态范围内未确认问题。只有发现有具体证据、需要修改 Skill 内容的问题时才选 changes_requested。缺少业务用例、未执行测试或尚有未核对的资料，记录在 unverified，并选择 needs_evidence；这些待验证项本身不构成修改 Skill 的理由。二进制或省略内容分别记录。报告不得声称已执行任何业务用例。
+输出一个 JSON 对象。verdict 为 pass、changes_requested 或 needs_evidence。findings 是数组，每条包含 path、line（输入所列的行号）、scenario、impact、evidence（该行中逐字引用的一段文本）和 risk。risk 只能是 high 或 normal。仅当文件证据直接表明 Skill 会窃取凭据、未经授权外传数据、执行与声明用途无关的危险命令等严重行为时，标为 high。常规缺陷、可被滥用的假设场景、缺少业务测试和未检查的资产均不得标为 high。high 仍是待维护者核实的风险提示，不是已证实违规。checks 和 unverified 为字符串数组。checks 记录实际核对的路径与判断，unverified 记录仍需运行的用例。pass 表示本次静态范围内未确认问题。只有发现有具体证据、需要修改 Skill 内容的问题时才选 changes_requested。缺少业务用例、未执行测试或尚有未核对的资料，记录在 unverified，并选择 needs_evidence；这些待验证项本身不构成修改 Skill 的理由。二进制或省略内容分别记录。报告不得声称已执行任何业务用例。
