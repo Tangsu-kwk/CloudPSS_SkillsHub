@@ -1,17 +1,19 @@
 # Skill 入库审查
 
-同事向 `skills/extensions` 提交 PR 后，可通过 GitHub 仓库的 Watch → Custom → Pull requests 接收新 PR 通知。评审程序按当前 PR 提交运行结构检查和内容审查，并生成 Markdown 与 JSON 报告。结构问题会写入报告，可读内容仍会继续审查。评审意见供维护者参考，合并由维护者在 GitHub 操作。
+同事向 `skills/extensions` 提交 PR 后，内网常驻的评审程序按固定间隔轮询开放的 PR，自动在会上发布结构检查与内容审查报告，并提及维护者。维护者无需订阅仓库通知，也无需打开任何窗口。结构问题会写入报告，可读内容仍会继续审查。评审意见供维护者参考，合并由维护者在 GitHub 操作。
 
 ## 在内网运行
 
-在能访问 GitHub 和模型 API 的机器上检出评审代码，使用 Python 3.12 和 PyYAML 6.0.3。审查脚本直接调用模型服务的 Responses API。
+在能访问 GitHub 和模型 API 的机器上检出评审代码，使用 Python 3.12 和 PyYAML 6.0.3。审查脚本直接调用模型服务的 Responses API。因为模型服务位于内网，GitHub 托管的运行器无法访问，评审必须在内网机器上运行。
 
 | 环境变量 | 用途 |
 | --- | --- |
-| `SKILL_INTAKE_GITHUB_TOKEN` | GitHub 凭据。读取 PR，发布模式还须能发表评论。建议用独立的评审账号或 GitHub App 身份，使维护者可以收到提及通知 |
+| `SKILL_INTAKE_GITHUB_TOKEN` | GitHub 凭据。读取 PR，发布模式还须能发表评论。使用维护者本人已登录的 Git Credential Manager 凭据即可，无需额外创建评审账号 |
 | `SKILL_REVIEW_API_KEY` | 模型服务 Token |
 | `SKILL_REVIEW_MODEL` | 模型服务提供的原始模型 ID，例如 `gpt-6.2-sol` |
 | `SKILL_REVIEW_BASE_URL` | 模型服务 API 基址，例如 `http://192.168.130.153:3000/v1` |
+
+只配置一次即可长期运行，按[常驻运行说明](#常驻运行)设置自动启动与自动重启。
 
 ```powershell
 # 只生成本地报告
@@ -24,7 +26,25 @@ python scripts/skill_intake_pr.py --pr 9 --output review-output --publish --main
 python scripts/skill_intake_pr.py --watch 120 --output review-output --publish --maintainer Tangsu-kwk
 ```
 
-发布模式用 PR 编号、目标提交和待审提交识别报告。同一版本已发布时会跳过。PR 在审查期间更新时，当次报告仅保存在本机，下次轮询审查新版本。模型调用失败时保留本机报告，下次轮询重试。请在一台机器上运行一个轮询进程。GitHub 评论较长时会截断，完整报告保存在输出目录。
+发布模式用 PR 编号、目标提交和待审提交识别报告。同一版本已发布时会跳过。PR 在审查期间更新时，当次报告仅保存在本机，下次轮询审查新版本。模型调用失败时保留本机报告，下次轮询重试。GitHub 评论较长时会截断，完整报告保存在输出目录。
+
+## 常驻运行
+
+评审程序以 Windows 计划任务托管，维护者登录后自动启动，不需要保持 PowerShell 窗口打开。
+
+| 环节 | 做法 |
+| --- | --- |
+| 自动启动 | 计划任务 `CloudPSS Skill Intake`，登录时触发，隐藏窗口运行 |
+| 启动自检 | 每轮启动监听器前先检查 GitHub 凭据与 CC Switch 内网提供方，约 3 秒；失败时写一条明确原因并进入重试 |
+| 失败重启 | 监听器退出后自动重试，间隔 60 秒；计划任务本身也配置了 1 分钟间隔的重启 |
+| 运行日志 | `%LOCALAPPDATA%\CloudPSS\SkillIntake\logs\watcher.log`，记录自检结果、发现的新 PR 和异常原因 |
+| 报告目录 | `%LOCALAPPDATA%\CloudPSS\SkillIntake\reports` |
+
+防重复发布由两层保护实现：命名互斥锁保证只有一个守护进程；启动监听器前扫描已存在的监听进程，发现则等待而不重复启动。
+
+日志中 `PREFLIGHT verdict=pass` 表示配置正常。若出现 `PREFLIGHT github-token=missing`，需重新登录 Git Credential Manager；若出现 `PREFLIGHT model-provider=wrong-provider`，需在 CC Switch 中选中内网提供方。修好后无需手工重启，下一轮重试会自动恢复。
+
+当前限制：计划任务在登录时触发，机器重启后需有人登录才恢复；关机或休眠期间不会评审新 PR。
 
 候选文件从 Git 对象读取。评审使用维护者的脚本和 [审查提示词](../scripts/skill_review_prompt.txt)。报告注明尚未运行的业务用例和未审查的资产。审查范围为 Skill 本身。
 
