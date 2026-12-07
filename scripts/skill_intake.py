@@ -268,8 +268,16 @@ def render_markdown(report):
             advice = "可入库"
         lines.append(f"入库建议：{advice}。最终由维护者决定。")
         lines.append("")
-        lines.append("结构检查：未通过。" if errors else "结构检查：通过。")
-        lines.extend(f"- {error}" for error in errors)
+        # "结构检查：未通过" next to "可入库" read as two contradictory signals. Only a
+        # required-structure defect is a hard stop; a broken link is a report item.
+        if item.get("blocking_errors"):
+            lines.append("必要结构：不通过。缺少 Skill 必要入口结构，无法入库。")
+            lines.extend(f"- {error}" for error in item["blocking_errors"])
+        else:
+            lines.append("必要结构：通过（具备 Skill 的必要入口结构）。")
+            if errors:
+                lines.extend(["", "需要处理的结构问题（不影响入库判定）："])
+                lines.extend(f"- {error}" for error in errors)
         if review is None:
             lines.extend(["", "内容审查：未执行。"])
             continue
