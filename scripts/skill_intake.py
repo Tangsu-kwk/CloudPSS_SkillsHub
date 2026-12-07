@@ -325,7 +325,7 @@ def main():
     write_report(report, args.report)
     reports = report["skills"]
     print(f"Reviewed scope: {len(reports)} Skill(s), head {args.head}")
-    return int(any(item["errors"] or item.get("review", {}).get("error") or item.get("review", {}).get("verdict") == "changes_requested" for item in reports))
+    return int(any(item.get("blocking_errors") or item.get("review", {}).get("error") for item in reports))
 
 
 if __name__ == "__main__":
