@@ -215,10 +215,23 @@ def review(package, rules):
     payload = {"skill": package["skill"], "assets": package["assets"], "omitted": omitted,
                "files": {p: [f"{i}: {line}" for i, line in enumerate(content.splitlines(), 1)]
                          for p, content in selected.items()}}
-    raw = request_review(rules, payload)
-    if "\n" in raw and raw.startswith("```") and raw.endswith("```"):
-        raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-    result = parse_review(raw, selected)
+    # Strict validation keeps invented evidence out of the report, but a single
+    # off-by-one line number from the model rejected the whole review. Retry once
+    # on a format violation and keep the concrete reason so the log is actionable.
+    last_error = None
+    for attempt in range(2):
+        raw = request_review(rules, payload)
+        if "\n" in raw and raw.startswith("```") and raw.endswith("```"):
+            raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+        try:
+            result = parse_review(raw, selected)
+            break
+        except (ValueError, json.JSONDecodeError) as exc:
+            last_error = exc
+            if attempt:
+                raise ValueError(f"{exc}（已重试一次）") from None
+    else:  # pragma: no cover - loop always breaks or raises
+        raise ValueError(str(last_error))
     if package["assets"] or omitted:
         result["unverified"].extend(asset["path"] for asset in package["assets"])
         result["unverified"].extend(omitted)
@@ -294,10 +307,13 @@ def build_report(base, head, rules=None):
             try:
                 item["review"] = review(package, rules)
             except Exception as exc:
-                # Provider exceptions may include request details. Record only the type.
+                # Provider exceptions may include request details. Record only the type
+                # plus, for validation failures, the reason that the reviewer can act on.
                 item["review"] = {"verdict": "needs_evidence", "error": type(exc).__name__}
                 if isinstance(exc, ModelHTTPError):
                     item["review"]["http_status"] = exc.status
+                elif isinstance(exc, ValueError) and str(exc):
+                    item["review"]["detail"] = str(exc)[:200]
         reports.append(item)
     return {"base": base, "head": head, "skills": reports}
 
