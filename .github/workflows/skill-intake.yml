@@ -1,4 +1,4 @@
-name: Skill intake
+name: Skill required structure check
 
 on:
   pull_request:
@@ -51,7 +51,7 @@ jobs:
           echo "head=$head" >> "$GITHUB_OUTPUT"
       - name: Install validator dependency
         run: python -m pip install PyYAML==6.0.3
-      - name: Check Skill structure
+      - name: Check required Skill structure
         env:
           PR_HEAD: ${{ steps.candidate.outputs.head }}
         run: python scripts/skill_intake.py "$(git rev-parse HEAD)" "$PR_HEAD" --report skill-structure.json
