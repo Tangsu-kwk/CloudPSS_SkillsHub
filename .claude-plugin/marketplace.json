@@ -13,8 +13,8 @@
     {
       "name": "cloudpss-sdk-modeling",
       "source": "./plugins/cloudpss-sdk-modeling",
-      "description": "CloudPSS SDK \u5efa\u6a21\u667a\u80fd\u4f53\uff08\u5f00\u53d1\u4e2d\uff09\u3002",
-      "version": "0.1.0"
+      "description": "CloudPSS SDK \u901a\u7528\u5efa\u6a21\u667a\u80fd\u4f53\uff1a\u8bc6\u56fe\u5efa\u6a21\u3001\u65e2\u6709\u6a21\u578b\u589e\u5220\u6539\u67e5\u3001\u6f6e\u6d41\u4e0e\u7535\u78c1\u6682\u6001\u4eff\u771f\u9a8c\u8bc1\u3002",
+      "version": "1.0.0"
     },
     {
       "name": "n-1-analysis",

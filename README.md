@@ -15,6 +15,7 @@ CloudPSS_SkillsHub/                     ← 插件市场（marketplace）
 │   ├── cloudpss-aux-modeling/          ← 为短路分析准备模型
 │   ├── cloudpss-diagram-modeling/      ← 识图建模 + 潮流/EMT 验证
 │   ├── generate-simulation-report/     ← HTML 分析报告生成
+│   ├── n-1-analysis/                   ← N-1 静态/暂态校核
 │   └── short-circuit-analysis/         ← 短路计算与指标解读
 ├── setup-symlinks.sh                   ← 一键创建插件内的 skills 符号链接（幂等）
 └── plugins/
@@ -25,8 +26,9 @@ CloudPSS_SkillsHub/                     ← 插件市场（marketplace）
     │   ├── hooks/                      ← 分析产物修改后的校验提醒钩子
     │   ├── agents/                     ← emt-analyst 子代理
     │   └── scripts/  docs/
-    └── cloudpss-sdk-modeling/          ← 插件：CloudPSS SDK 建模智能体（开发中）
-        └── .claude-plugin/plugin.json  ← 内容合并后补充 skills 链接
+    └── cloudpss-sdk-modeling/          ← 插件：CloudPSS SDK 通用建模智能体
+        ├── .claude-plugin/plugin.json
+        └── skills/                     ← 仅 1 个链接：cloudpss-diagram-modeling
 ```
 
 ## 克隆后初始化（重要）

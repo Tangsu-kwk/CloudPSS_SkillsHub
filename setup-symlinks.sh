@@ -40,9 +40,8 @@ done
 # N-1 Analysis
 link ../../../skills/n-1-analysis plugins/n-1-analysis/skills/n-1-analysis
 
-# cloudpss-sdk-modeling 插件：等内容从 sdk-modeling-single-skill 分支合并进
-# 根 skills/ 后，取消下一行注释再运行：
-# link ../../../skills/cloudpss-sdk-modeling plugins/cloudpss-sdk-modeling/skills/cloudpss-sdk-modeling
+# cloudpss-sdk-modeling：SDK 通用建模智能体，只挂载识图建模这一个 Skill。
+link ../../../skills/cloudpss-diagram-modeling plugins/cloudpss-sdk-modeling/skills/cloudpss-diagram-modeling
 
 echo
-echo "完成。验证读取链路：cat plugins/short-circuit-analysis/skills/short-circuit-analysis/SKILL.md | head -3"
+echo "完成。验证读取链路：cat plugins/cloudpss-sdk-modeling/skills/cloudpss-diagram-modeling/SKILL.md | head -3"

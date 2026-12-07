@@ -1,10 +1,18 @@
 {
   "name": "cloudpss-sdk-modeling",
-  "version": "0.1.0",
-  "description": "CloudPSS SDK 建模智能体（开发中，内容于 sdk-modeling-single-skill 分支合并后填充）。",
+  "version": "1.0.0",
+  "description": "CloudPSS SDK 通用建模智能体：识图建模、既有模型增删改查、潮流与电磁暂态仿真验证。只挂载 cloudpss-diagram-modeling 一个 Skill。",
   "author": {
     "name": "CloudPSS Team"
   },
   "license": "Internal Use Only",
-  "repository": "https://github.com/Tangsu-kwk/CloudPSS_SkillsHub"
+  "repository": "https://github.com/Tangsu-kwk/CloudPSS_SkillsHub",
+  "keywords": [
+    "cloudpss",
+    "sdk",
+    "modeling",
+    "diagram",
+    "power-flow",
+    "emt"
+  ]
 }
