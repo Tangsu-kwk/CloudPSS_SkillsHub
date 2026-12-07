@@ -20,7 +20,9 @@ FENCE = re.compile(r"^ {0,3}(?P<fence>```+|~{3,})")
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args])
+    # Keep git's stderr out of the caller's stream. Progress and hint lines are not
+    # review findings, and a supervisor that merges stderr would read them as errors.
+    return subprocess.check_output(["git", *args], stderr=subprocess.PIPE)
 
 
 def markdown_links(content):

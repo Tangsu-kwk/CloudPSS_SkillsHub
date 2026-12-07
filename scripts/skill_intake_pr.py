@@ -68,8 +68,14 @@ def process(pr, out, maintainer, author, publish):
                        for c in pages(f"issues/{number}/comments")):
         print(f"PR #{number} {head[:12]} already published", flush=True)
         return
-    subprocess.run(["git", "fetch", "--no-tags", f"https://github.com/{REPOSITORY}.git",
-                    f"refs/heads/{TARGET}", f"refs/pull/{number}/head"], check=True, timeout=60)
+    # Capture stdout/stderr so git's progress lines ("From https://github.com/...")
+    # never reach the caller's stream. The supervisor merges the listener's stderr
+    # into its log pipeline, and a bare progress line there reads as a crash.
+    subprocess.run(
+        ["git", "fetch", "--no-tags", "--quiet", f"https://github.com/{REPOSITORY}.git",
+         f"refs/heads/{TARGET}", f"refs/pull/{number}/head"],
+        check=True, timeout=60, capture_output=True, text=True,
+    )
     report = build_report(base, head, RULES.read_text(encoding="utf-8"))
     if not report["skills"]:
         return
