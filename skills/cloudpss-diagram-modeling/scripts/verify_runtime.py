@@ -59,4 +59,4 @@ assert update_preview["status"] == "preview_required"
 updated = edit_model_from_context(EditRequest("update", confirmation="execute"), state)
 assert updated["changed"]["args"]["VBase"] == 110
 assert state.get("pending_preview") is None
-print("cloudpss-aux-modeling offline runtime verification passed")
+print("cloudpss-diagram-modeling offline runtime verification passed")

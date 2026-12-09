@@ -8,7 +8,7 @@
       "name": "short-circuit-analysis",
       "source": "./plugins/short-circuit-analysis",
       "description": "\u77ed\u8def\u7535\u6d41\u667a\u80fd\u4f53\uff1a\u6a21\u578b\u51c6\u5907\u3001\u77ed\u8def\u5206\u6790\u3001EMT \u4eff\u771f\u4e0e\u62a5\u544a\u751f\u6210\u3002",
-      "version": "1.1.1"
+      "version": "1.2.0"
     },
     {
       "name": "cloudpss-sdk-modeling",

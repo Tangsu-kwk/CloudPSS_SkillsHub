@@ -1,5 +1,5 @@
 {
-  "skill_name": "cloudpss-aux-modeling",
+  "skill_name": "cloudpss-diagram-modeling",
   "skill_version": "0.2-workspace-pilot",
   "verification_required": true,
   "verification_method": "offline_workspace_recovery",

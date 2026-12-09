@@ -8,7 +8,7 @@
 
 ```json
 {
-  "skill": "cloudpss-aux-modeling",
+  "skill": "cloudpss-diagram-modeling",
   "entrypoint": "edit_model_from_context",
   "request": {
     "operation": "query",

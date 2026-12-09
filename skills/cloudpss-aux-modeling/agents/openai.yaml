@@ -1,4 +1,0 @@
-interface:
-  display_name: CloudPSS 短路辅助建模
-  short_description: 在会话工作副本上准备故障参数和 EMT 电流量测
-  default_prompt: 检查当前故障工作副本，按元件定义和所选 EMT 方案准备故障电流记录。

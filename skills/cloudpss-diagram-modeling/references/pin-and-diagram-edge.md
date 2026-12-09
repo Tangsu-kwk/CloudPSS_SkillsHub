@@ -13,7 +13,7 @@
 → 后续新增、修改、删除通过 pins 维护连接
 ```
 
-因此，`cloudpss-aux-modeling` 不应在已经完成转换的模型中无条件创建新的 `diagram-edge`。这会混合两种连接表示，使 pin 和画布边可能不一致，也偏离 `CaseEditToolbox` / `PSAToolbox` 的原有语义。
+因此，`cloudpss-diagram-modeling` 不应在已经完成转换的模型中无条件创建新的 `diagram-edge`。这会混合两种连接表示，使 pin 和画布边可能不一致，也偏离 `CaseEditToolbox` / `PSAToolbox` 的原有语义。
 
 ## Skill 的运行边界
 

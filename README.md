@@ -12,8 +12,7 @@ CloudPSS_SkillsHub/                     ← 插件市场（marketplace）
 ├── .claude-plugin/
 │   └── marketplace.json                ← 总清单：登记所有插件
 ├── skills/                             ← ★ 所有 Skill 的唯一真身（SimBot 拉取点）
-│   ├── cloudpss-aux-modeling/          ← 为短路分析准备模型
-│   ├── cloudpss-diagram-modeling/      ← 识图建模 + 潮流/EMT 验证
+│   ├── cloudpss-diagram-modeling/      ← 通用建模：识图、模型编辑、短路工况准备与交接
 │   ├── generate-simulation-report/     ← HTML 分析报告生成
 │   ├── n-1-analysis/                   ← N-1 静态/暂态校核
 │   └── short-circuit-analysis/         ← 短路计算与指标解读

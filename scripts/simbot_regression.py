@@ -215,7 +215,7 @@ def main():
     skill_rows = skills.get("skills", []) if isinstance(skills, dict) else skills
     names = {item["name"] if isinstance(item, dict) else item for item in skill_rows}
     write_json(args.output / "skills.json", sorted(names))
-    required = {"cloudpss-aux-modeling", "short-circuit-analysis"}
+    required = {"cloudpss-diagram-modeling", "short-circuit-analysis"}
     if not required.issubset(names):
         raise RuntimeError(f"Expected skills missing: {sorted(required - names)}")
     for index, turn in enumerate(scenario["turns"], 1):

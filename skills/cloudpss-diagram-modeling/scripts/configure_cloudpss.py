@@ -5,8 +5,18 @@ from pathlib import Path
 
 def configure_cloudpss(config_path=None):
     selected = config_path or os.environ.get('AUTOMODELING_CONFIG')
-    if selected is None:
-        return  # Environment-only use does not read an implicit repository file.
+    values = _read_settings(selected) if selected is not None else {}
+    for env, value in values.items():
+        if not os.environ.get(env, '').strip():
+            os.environ[env] = value
+    if not os.environ.get('CLOUDPSS_TOKEN', '').strip():
+        for alias in ('CLOUDPSS_LOGIN_TOKEN', 'SIMSTUDIO_TOKEN'):
+            if token := os.environ.get(alias, '').strip():
+                os.environ['CLOUDPSS_TOKEN'] = token
+                break
+
+
+def _read_settings(selected):
     path = Path(selected).expanduser().resolve()
     if not path.is_file():
         raise ValueError('Specified CloudPSS configuration file does not exist')
@@ -25,6 +35,4 @@ def configure_cloudpss(config_path=None):
                 values[env] = value
     except Exception:
         raise ValueError('Cannot read CloudPSS YAML settings; check file structure') from None
-    for env, value in values.items():
-        if not os.environ.get(env, '').strip():
-            os.environ[env] = value
+    return values

@@ -1,18 +1,3 @@
----
-name: cloudpss-aux-modeling
-description: 使用 CloudPSS 组件库进行模型元件增删改查、接线、拓扑检查和确认后保存新 RID；不执行短路仿真或报告。
-metadata:
-  short-description: CloudPSS 通用辅助建模
-  owner: CloudPSS SkillsHub
-  category: workflow
-  visibility: team
-  maturity: prototype
-  entrypoint: scripts/verify_runtime.py
-  dependency_strategy: bundled-mylib
-  verification_method: offline_contract_test_and_optional_real_cloudpss_validation
-  shared_packages: []
----
-
 # CloudPSS 通用辅助建模
 
 ## 目标
@@ -113,7 +98,7 @@ sa.setInitialConditions()
 
 可选设置为 `sample_rate`（Hz）、`window_type`（compressed/global/moving/oscilloscope）、`window_width`（秒）及 `channel_key`。新输出组采用官方 EMTPS 默认值 1000 Hz、compressed、0 s，不复制其他输出组的历史异常值。旧输入 `compression` 仅为 `window_type` 别名。Dim/Freq 保留模板表达式结构；不能声称已复制指定实例或转成裸整数。创建会重设源元件相应信号字段；对同画布旧信号的已有记录通道同步重接 Pin，保留它们的显示名和输出组，预览中 `rebound_channels` 列出这些变更。存在其他元件同名参数引用时停止自动重接，要求明确共享关系。已有同名通道复用，不自动修复其历史输出组。
 
-未知字段报错后按此结构纠正一次，不反复猜字段或据此宣称能力不存在。上述字段依据见 [EMTPS 官方输出表定义](references/emt-output-schema.json)。
+未知字段报错后按此结构纠正一次，不反复猜字段或据此宣称能力不存在。上述字段依据见 [EMTPS 官方输出表定义](emt-output-schema.json)。
 
 ## 返回结果要求
 
@@ -132,11 +117,11 @@ canvas
 
 ## 参考资料
 
-- [api-contracts.md](references/api-contracts.md)：Agent 请求格式、保存状态与领域方法迁移差异。
-- [component-pin-schema.json](references/component-pin-schema.json)：已收录的官方字段资料；通常通过模板查询入口按需获取，不必全文读取。
-- [data-model.md](references/data-model.md)：Project、Revision、Component、cells、pins 等数据结构。
-- [crud-workflows.md](references/crud-workflows.md)：初始化、查询、新增、修改和连续迭代流程。
-- [validation-checklist.md](references/validation-checklist.md)：真实案例验收清单和证据等级。
+- [api-contracts.md](api-contracts.md)：Agent 请求格式、保存状态与领域方法迁移差异。
+- [component-pin-schema.json](component-pin-schema.json)：已收录的官方字段资料；通常通过模板查询入口按需获取，不必全文读取。
+- [data-model.md](data-model.md)：Project、Revision、Component、cells、pins 等数据结构。
+- [crud-workflows.md](crud-workflows.md)：初始化、查询、新增、修改和连续迭代流程。
+- [validation-checklist.md](validation-checklist.md)：真实案例验收清单和证据等级。
 
 ## 正式可执行入口
 
@@ -194,4 +179,4 @@ Skill 内部保留参考代码的领域类和方法名：`PSAToolbox(CaseEditToo
 
 ## Pin 连接模式
 
-参见 [pin 与图形边约定](references/pin-and-diagram-edge.md)。初始化后以 pins 节点名作为建模连接方式。新增负荷将其电气 pin 填为目标母线的实际节点名；线路两端填写目标网络节点名。不要因画布没有新增线条就判定没有电气连接，也不要承诺创建 diagram-edge。端子用途未知时查询证据，不猜变压器端子顺序。比较拓扑中目标 pin 的节点归属验证连接，节点编号本身可能变化。
+参见 [pin 与图形边约定](pin-and-diagram-edge.md)。初始化后以 pins 节点名作为建模连接方式。新增负荷将其电气 pin 填为目标母线的实际节点名；线路两端填写目标网络节点名。不要因画布没有新增线条就判定没有电气连接，也不要承诺创建 diagram-edge。端子用途未知时查询证据，不猜变压器端子顺序。比较拓扑中目标 pin 的节点归属验证连接，节点编号本身可能变化。

@@ -36,8 +36,8 @@ CloudPSS_SkillsHub/                     ← 插件市场（marketplace）
 
 | 文件 | 作用 |
 |---|---|
-| `plugins/short-circuit-analysis/.claude-plugin/plugin.json` | 插件清单：name=short-circuit-analysis，v1.1.1 |
-| `skills/<skill-id>` | 分别引用模型准备、短路分析和报告生成三个 Skill。识图建模仍在根 `skills/`。 |
+| `plugins/short-circuit-analysis/.claude-plugin/plugin.json` | 插件清单：name=short-circuit-analysis，v1.2.0 |
+| `skills/<skill-id>` | 分别引用通用建模、短路分析和报告生成三个 Skill。通用建模提供短路工况准备入口。 |
 | `commands/prepare-model.md` 等 3 个 | 斜杠命令，分别指向 3 个核心 Skill |
 | `agents/emt-analyst.md` | 子代理：串联"准备→分析→报告"全链路 |
 | `hooks/hooks.json` + `scripts/hooks/post_edit_verify.py` | PostToolUse 钩子：改了分析产物时提醒重跑 verify 脚本。仅 Claude Code / OpenHands 运行时生效，SimBot 不执行 |

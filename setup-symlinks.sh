@@ -33,7 +33,7 @@ link() {
 }
 
 # 短路插件只引用这三个 Skill。
-for skill in cloudpss-aux-modeling short-circuit-analysis generate-simulation-report; do
+for skill in cloudpss-diagram-modeling short-circuit-analysis generate-simulation-report; do
   link "../../../skills/$skill" "plugins/short-circuit-analysis/skills/$skill"
 done
 
