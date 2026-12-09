@@ -1,0 +1,6 @@
+interface:
+  display_name: "电网 N-1 静态与暂态分析"
+  short_description: "按指定或随机工况执行单次或批量 CloudPSS N-1 校核，报告静态与暂态结果"
+  default_prompt: "使用 $n-1-analysis 按指定运行方式和故障条件执行 N-1 校核，用电网工程语言报告本次工况、越限情况和判据覆盖范围。"
+policy:
+  allow_implicit_invocation: true
