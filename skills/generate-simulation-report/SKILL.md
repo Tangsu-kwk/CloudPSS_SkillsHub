@@ -26,6 +26,8 @@ description: 供 SimBot 或 PromptToApp 调用，根据 CloudPSS 结果 RID 与�
 - 已有本地分析产物时，从用户提供的路径、交接或会话工作区取得同一任务的文件。任务 ID 可从分析产物取得。
 - 需要向 CloudPSS 导出时，使用 `result_rid` 和宿主提供的 Token。按[导出契约](references/data-sources.md#cloudpss-结果导出)传入凭据。
 
+例如，已有同一次仿真的 CSV 和指标 JSON 时，可以直接提供这两个文件并要求生成 HTML 报告。
+
 ## 任务规划
 
 - 对于 SimBot 传入的非平凡报告任务，开始读取文件和生成报告前，先调用 `task_tracker`。
