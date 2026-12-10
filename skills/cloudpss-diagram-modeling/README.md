@@ -1,6 +1,8 @@
 # CloudPSS 通用建模 Skill
 
-`cloudpss-diagram-modeling` 支持从电路图新建 CloudPSS 模型，也能从既有项目 RID 或本地模型 JSON 继续工作。它可以独立用于模型查询、编辑和常规仿真，也可以为短路电流智能体准备故障模型和量测。
+`cloudpss-diagram-modeling` 支持从提供的电路图纸和参数信息新建 CloudPSS 模型算例，也能使用现有项目 RID 或本地模型 JSON 继续工作。
+
+它可以独立用于创建模型、模型查询编辑、潮流和仿真。
 
 ## 能力一览
 
