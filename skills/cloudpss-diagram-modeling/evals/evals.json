@@ -1,0 +1,22 @@
+{
+  "skill_name": "cloudpss-diagram-modeling",
+  "skill_version": "0.2-workspace-pilot",
+  "verification_required": true,
+  "verification_method": "offline_workspace_recovery",
+  "evals": [
+    {
+      "id": 1,
+      "name": "跨进程恢复故障工作模型",
+      "goal": "先修改已有故障元件的参数，再在另一轮为指定 EMT 方案配置故障电流记录",
+      "workflow": ["open", "preview", "apply", "inspect", "preview", "apply", "export"],
+      "pass_criteria": ["每次从新进程读取工作区", "仅确认有效预览时发布模型", "导出的完整模型同时保留两轮修改", "既有图形边、无关方案和输入模型保持原值"]
+    },
+    {
+      "id": 2,
+      "name": "核对记录器实际输入",
+      "goal": "当另一个测点的记录器与目标信号同名时，按画布及实际输入核对绑定",
+      "workflow": ["inspect", "preview", "apply", "inspect"],
+      "pass_criteria": ["跨画布同名不复用", "同画布同名但输入不符时拒绝", "已正确登记的记录器可复用且不增加重复输出"]
+    }
+  ]
+}
