@@ -1,4 +1,4 @@
-"""Inspect a saved CloudPSS model, verify a workspace handoff, or run EMT."""
+"""Inspect models, verify handoffs, run EMT, or screen existing results."""
 
 import argparse
 from contextlib import redirect_stdout
@@ -63,6 +63,11 @@ def main(argv=None):
     run.add_argument("--output-dir", required=True, type=Path)
     run.add_argument("--options", type=Path, help="Optional analysis configuration JSON")
     run.add_argument("--timeout", type=int, default=300)
+    screen = commands.add_parser("screen", help="Screen existing short-circuit results offline")
+    screen.add_argument("--result", type=Path, required=True, action="append",
+                        help="Path to analysis_result.json; repeat for multiple results")
+    screen.add_argument("--rules", type=Path, required=True, help="Screening rules JSON")
+    screen.add_argument("--output-dir", type=Path, required=True, help="New directory for the screening report")
     for action, help_text in (
         ("status", "Read an existing task status"),
         ("fetch", "Export original waveforms from an existing EMT task"),
@@ -92,6 +97,10 @@ def main(argv=None):
         elif args.command == "run":
             with redirect_stdout(sys.stderr):
                 result = analyze(args)
+        elif args.command == "screen":
+            from screening import screen_files
+
+            result = screen_files(args.result, args.rules, args.output_dir)
         else:
             from short_circuit.task_recovery import read_task
 

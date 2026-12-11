@@ -1,6 +1,6 @@
 ---
 name: short-circuit-analysis
-description: 当用户询问单相、两相或三相短路计算与指标，解读或继续读取已有 CloudPSS EMT 任务，或要求分析已配置故障的 CloudPSS 模型时使用。
+description: 当用户询问单相、两相或三相短路计算与指标，解读、续读或按指定限值筛查已有 CloudPSS EMT 结果，或要求分析已配置故障的 CloudPSS 模型时使用。
 license: Internal Use Only
 metadata:
   owner: cloudpss-team
@@ -20,6 +20,10 @@ metadata:
 ## 解读已有结果
 
 使用用户给出的报告、结果文件或指定任务。从实际记录核对故障工况、测点或通道、单位、时间窗和所用方法，再解释对应数值。相序需要模型或量测绑定证据。需要读字段时参照 [指标与标准](references/metrics-and-standards.md)。已有任务按 [任务续读入口](references/cloudpss-analysis.md#查询和继续已有任务) 查询状态或导出波形。当前会话有该任务的提交回执和分析上下文时，可接着生成短路指标。用户要求 HTML 报告时，将有效任务 ID 或可用结果交给报告流程。
+
+## 按限值筛查已有结果
+
+用户要求电流越限筛查时，按[筛查规则与命令](references/screening.md)使用 `analyze.py screen`，输入同次任务的 `analysis_result.json` 和有来源的限值。核对测点、实际通道、指标口径和单位，并交付逐条判定及原任务证据。已有分析文件可直接筛查，无需提交仿真。按相别筛查时先用量测绑定证据确定波形通道。
 
 ## 运行指定故障的 EMT
 
