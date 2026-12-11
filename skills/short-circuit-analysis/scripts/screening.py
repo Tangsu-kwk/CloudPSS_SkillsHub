@@ -124,7 +124,7 @@ def screen_channel(row, channel, index, rule, window):
            "source_field": f"channels[{index}].analysis.{rule['metric']}"}
     if analysis.get("method") != "direct_current_channel":
         return {**row, "reason": "unsupported_channel_method"}
-    if not finite(value):
+    if not finite(value) or value < 0:
         return {**row, "reason": "missing_or_invalid_metric"}
     if not valid_window(window):
         return {**row, "reason": "missing_or_invalid_window"}
