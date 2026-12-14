@@ -131,9 +131,18 @@ def screen_channel(row, channel, index, rule, window):
         return {**row, "reason": "missing_or_invalid_metric"}
     if not valid_window(window):
         return {**row, "reason": "missing_or_invalid_window"}
+    requested = analysis.get("steady_fault_requested_window_s")
+    if window_kind == "steady_fault_window" and requested is not None:
+        if not valid_window(requested) or any(
+            not math.isclose(a, b, rel_tol=0, abs_tol=1e-9) for a, b in zip(requested, window)
+        ):
+            return {**row, "reason": "analysis_window_conflict"}
     if "window" in rule and any(not math.isclose(a, b, rel_tol=0, abs_tol=1e-9)
                                 for a, b in zip(rule["window"], window)):
         return {**row, "reason": "window_mismatch"}
+    count = analysis.get(f"{window_kind}_sample_count")
+    if count is not None and (type(count) is not int or count < 2):
+        return {**row, "reason": "insufficient_samples"}
     if any(key in analysis for key in sample_keys):
         if not valid_window(actual):
             return {**row, "reason": "invalid_sample_window"}
@@ -197,6 +206,14 @@ def screen_result(path, rules):
             error = "result_not_complete"
         elif not nonempty(identity["task_id"]) or not isinstance(channels, list):
             error = "missing_result_identity_or_channels"
+    for name in ("submission", "workspace_submission"):
+        receipt = object_or_empty(result.get(name))
+        if not error and "task_id" in receipt and receipt["task_id"] != identity["task_id"]:
+            error = "task_identity_conflict"
+        if not error and name == "submission" and nonempty(result.get("model_rid")):
+            source = receipt.get("source")
+            if nonempty(source) and source.startswith("model/") and source != result["model_rid"]:
+                error = "model_identity_conflict"
     inventory_error = channel_inventory_error(result, channels) if not error else None
     for rule in rules:
         row = {"result_file": str(path.resolve()), **identity, "rule_id": rule["id"],

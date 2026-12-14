@@ -10,6 +10,8 @@ python -B scripts/analyze.py screen --result case-a/analysis_result.json --resul
 
 ## 规则配置
 
+默认子窗从声明的故障起止时刻向内裁剪，再取落入的样点。相同显式子窗应得到相同指标。通道中的 `steady_fault_requested_window_s` 与结果分析窗不一致时返回 `analysis_window_conflict`。旧结果缺少此证据时只按已记录的指标筛查；临界样点可能受旧版裁剪影响，需要时用原波形重新分析。嵌入回执与顶层任务 ID 不一致时返回 `task_identity_conflict`。热积分、设备校核及标准计算口径见[指标与标准](metrics-and-standards.md)。
+
 筛查限于分析文件里的测点。若要覆盖全部直接电流来源，分析时选 `channels.mode=all_declared`。全通道筛查遇到跳过的来源会追加 `incomplete_channel_coverage`，请逐项说明缺失范围。故障子窗样点不足时，仅该子窗的指标返回 `insufficient_samples`。
 
 有效值和绝对峰值的上下限均须为非负有限数，零有效。筛查只判断指定指标与限值的数值关系。校核断路器开断能力时，需另外确认开断时刻、电流分量和适用标准，不能用故障窗总 RMS 直接给出设备合格结论。

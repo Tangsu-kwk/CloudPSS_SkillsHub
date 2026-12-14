@@ -23,6 +23,8 @@ description: 供 SimBot 或 PromptToApp 调用，根据 CloudPSS 结果 RID 与�
 
 ## 输入
 
+先在指定材料或本会话唯一对应的任务中定位报告对象。可用任务 ID、结果 RID、提交回执、分析 JSON 或明确归属的本地数据。缺少依据时询问用户并停下，不通过账号任务列表、模型分页或无关工作区猜测目标。结果身份冲突先核实，生成报告不重提计算。
+
 - 已有本地分析产物时，从用户提供的路径、交接或会话工作区取得同一任务的文件。任务 ID 可从分析产物取得。
 - 需要向 CloudPSS 导出时，使用 `result_rid` 和宿主提供的 Token。按[导出契约](references/data-sources.md#cloudpss-结果导出)传入凭据。
 

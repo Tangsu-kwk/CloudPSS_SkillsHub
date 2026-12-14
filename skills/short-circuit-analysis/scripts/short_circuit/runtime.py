@@ -1225,6 +1225,18 @@ def _write_analysis_markdown(path: Path, result_data: dict[str, Any]) -> dict[st
             unit.get("effective_current_scale"),
         ]
         lines.append("| " + " | ".join(_markdown_value(value) for value in cells) + " |")
+    lines.extend(["", "## 直接电流样点复核", "",
+                  "以下积分仅覆盖故障窗首尾样点，未外推到开关边界。波峰因数不能单独确定直流偏置或初始对称电流。"])
+    for channel in result_data.get("channels", []):
+        m = channel["analysis"]
+        if "sample_i2t_ka2_s" in m:
+            lines.append(
+                f"- {channel['channel']}：子窗实际样点 {m['steady_fault_window_start']}–"
+                f"{m['steady_fault_window_end']} s；故障窗波峰因数 {_markdown_value(m['fault_crest_factor'])}，"
+                f"积分跨度 {m['sample_duration_s']:.9g} s，"
+                f"样点积分 {m['sample_i2t_ka2_s']:.9g} kA²·s，"
+                f"该跨度热等效电流 {m['sample_thermal_equivalent_ka']:.9g} kA。"
+            )
     lines.extend(
         [
             "",
@@ -2391,6 +2403,8 @@ def analyze_short_circuit_trace(
     x_raw = trace["x"]
     y_raw = [value * current_scale if kind == "current" else value for value in trace["y"]]
     _validate_time_axis(x_raw)
+    if len(x_raw) < 2 or len(x_raw) != len(y_raw) or not all(map(math.isfinite, y_raw)):
+        raise ValueError("Expected matching, finite waveform samples")
 
     total_start = x_raw[0]
     total_end = x_raw[-1]
@@ -2413,25 +2427,18 @@ def analyze_short_circuit_trace(
                              f"is {win_x[1] - win_x[0]:g} s")
         return times, values
 
-    _, prefault_values = samples(pre, "prefault_window", pre[1] == fault[0])
+    pre_x, prefault_values = samples(pre, "prefault_window", pre[1] == fault[0])
     fault_x, fault_values = samples(fault, "fault_window", fault[1] == post[0])
-    _, postfault_values = samples(post, "postfault_window")
+    post_x, postfault_values = samples(post, "postfault_window")
     if len(fault_x) < 2:
         raise ValueError(f"fault_window {fault} requires at least two samples")
-    selected_fault_window = [fault_x[0], fault_x[-1]]
+    # Trim the declared event interval, not the first/last samples inside it.
+    selected_fault_window = list(fault)
     steady_window = _steady_fault_window(
         steady_fault_window or selected_fault_window,
         0.0 if steady_fault_window else steady_fault_trim_fraction,
     )
-    fault_bounds = (
-        [float(fault_window[0]), float(fault_window[1])]
-        if fault_window
-        else selected_fault_window
-    )
-    if steady_window and (
-        steady_window[0] < fault_bounds[0]
-        or steady_window[1] > fault_bounds[1]
-    ):
+    if steady_window[0] < fault[0] or steady_window[1] > fault[1]:
         raise ValueError("steady_fault_window must be inside fault_window")
     steady_x, steady_values = _window_values(
         win_x,
@@ -2450,8 +2457,21 @@ def analyze_short_circuit_trace(
     postfault_rms = _rms(postfault_values)
     steady_fault_peak = _peak(steady_values) if steady_valid else None
     steady_fault_rms = _rms(steady_values) if steady_valid else None
-    # The signed mean is the DC component estimate over the selected fault window.
+    # The window mean can include residual AC. It is not an identified DC component.
     dc_offset = _mean(fault_values)
+    thermal = {}
+    if kind == "current":
+        # Integrate i² over measured intervals only, with no extrapolation to switching edges.
+        duration = fault_x[-1] - fault_x[0]
+        integral = math.fsum(
+            (fault_x[i] - fault_x[i - 1]) * (fault_values[i - 1] ** 2 + fault_values[i] ** 2) / 2
+            for i in range(1, len(fault_x))
+        )
+        thermal = {
+            "sample_duration_s": duration,
+            "sample_i2t_ka2_s": integral,
+            "sample_thermal_equivalent_ka": math.sqrt(integral / duration),
+        }
     min_current = min(win_y)
     max_current = max(win_y)
     max_index = max(range(len(win_y)), key=lambda index: abs(win_y[index]))
@@ -2461,6 +2481,11 @@ def analyze_short_circuit_trace(
         "sample_count": len(win_x),
         "t_start": win_x[0],
         "t_end": win_x[-1],
+        "prefault_window_start": pre_x[0],
+        "prefault_window_end": pre_x[-1],
+        "postfault_window_start": post_x[0],
+        "postfault_window_end": post_x[-1],
+        "steady_fault_requested_window_s": list(steady_window),
         "fault_window_start": fault_x[0],
         "fault_window_end": fault_x[-1],
         "steady_fault_window_start": steady_x[0] if steady_x else None,
@@ -2488,6 +2513,8 @@ def analyze_short_circuit_trace(
         "fault_to_prefault_rms_ratio": fault_rms / prefault_rms if prefault_rms > 1e-12 else None,
         "postfault_to_prefault_rms_ratio": postfault_rms / prefault_rms if prefault_rms > 1e-12 else None,
         "dc_offset_estimate": dc_offset,
+        "fault_crest_factor": fault_peak / fault_rms if fault_rms > 0 else None,
+        **thermal,
         "short_circuit_mva": _short_circuit_mva(fault_rms, base_voltage_kv) if base_voltage_kv is not None else None,
         "steady_fault_short_circuit_mva": (
             _short_circuit_mva(steady_fault_rms, base_voltage_kv) if steady_valid and base_voltage_kv is not None else None
