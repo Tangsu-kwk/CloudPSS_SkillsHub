@@ -1,19 +1,48 @@
 """Review open Skill PRs and publish advisory reports to GitHub."""
 import argparse
-import html
+import http.client
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import time
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 
-from skill_intake import NoRedirect, build_report, render_markdown, write_report
+from skill_intake import REVIEW_VERSION, NoRedirect, build_report, render_markdown, write_report
 
 TARGET = "skills/extensions"
 REPOSITORY = "Tangsu-kwk/CloudPSS_SkillsHub"
 RULES = Path(__file__).with_name("skill_review_prompt.txt")
+RETRY_DELAYS = (0, 1, 2)
+TRANSIENT_HTTP = {429, 500, 502, 503, 504}
+MUTATION_RETRY_HTTP = {429, 502, 503, 504}
+TRANSIENT_ERRORS = (URLError, TimeoutError, ConnectionError, http.client.HTTPException)
+
+
+def request_json(request, timeout=30, mutation=False):
+    # The system proxy (127.0.0.1:7890) is restarted routinely; a one-shot automation
+    # must not fail a whole run because a single request caught it mid-restart.
+    retry_http = MUTATION_RETRY_HTTP if mutation else TRANSIENT_HTTP
+    last_error = None
+    for attempt, delay in enumerate(RETRY_DELAYS):
+        if delay:
+            time.sleep(delay)
+        try:
+            with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
+                return json.load(response)
+        except HTTPError as exc:
+            if exc.code not in retry_http:
+                raise
+            last_error = exc
+        except TRANSIENT_ERRORS as exc:
+            # A write may have reached GitHub before the connection dropped; retrying
+            # could post the same comment twice, so the next scheduled run recovers.
+            if mutation:
+                raise
+            last_error = exc
+    raise last_error
 
 
 def github(path, data=None):
@@ -27,8 +56,7 @@ def github(path, data=None):
             "User-Agent": "CloudPSS-Skill-Intake",
         },
     )
-    with build_opener(NoRedirect()).open(request, timeout=30) as response:
-        return json.load(response)
+    return request_json(request, timeout=30, mutation=data is not None)
 
 
 def pages(path):
@@ -42,29 +70,33 @@ def pages(path):
 
 
 def report_comment(report, maintainer):
-    # Keep model output literal, including Markdown, links and @-mentions.
-    rendered = html.escape(render_markdown(report), quote=False).replace("@", "&#64;")
+    # The renderer escapes candidate text and preserves the report's Markdown.
+    rendered = render_markdown(report)
     if len(rendered) > 58000:
-        rendered = rendered[:58000]
-        rendered += "\n[评论已截断，完整报告见评审程序的输出目录。]"
-    marker = f"<!-- cloudpss-skill-intake:{report['base']}:{report['head']} -->"
+        rendered = rendered[:58000].rsplit("\n\n", 1)[0]
+        if rendered.count("<details>") > rendered.count("</details>"):
+            rendered += "\n\n</details>"
+        rendered += "\n\n评论已截断，完整报告可在评审程序的输出目录中查看。"
+    marker = f"<!-- cloudpss-skill-intake:{report['base']}:{report['head']}:{REVIEW_VERSION} -->"
     return (
         f"{marker}\n@{maintainer} Skill 入库审查已完成。\n\n"
         "报告供维护者审核，合并由维护者操作。\n\n"
-        f"<pre>{rendered}</pre>"
+        + rendered
     )
 
 
-def process(pr, out, maintainer, author, publish):
+def process(pr, out, maintainer, author, publish, targeted=False):
     number = pr["number"]
     if pr["state"] != "open" or pr["base"]["ref"] != TARGET:
         return
     base, head = pr["base"]["sha"], pr["head"]["sha"]
     if any(not re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
         raise ValueError("Invalid PR commit")
-    marker = f"<!-- cloudpss-skill-intake:{base}:{head} -->"
+    marker = f"<!-- cloudpss-skill-intake:{base}:{head}:{REVIEW_VERSION} -->"
+    same_revision = f"<!-- cloudpss-skill-intake:{base}:{head}"
+    markers = (marker,) if targeted else (same_revision + " -->", same_revision + ":")
     if publish and any(c["user"]["login"].casefold() == author.casefold()
-                       and c["body"].startswith(marker)
+                       and c["body"].startswith(markers)
                        for c in pages(f"issues/{number}/comments")):
         print(f"PR #{number} {head[:12]} already published", flush=True)
         return
@@ -80,7 +112,7 @@ def process(pr, out, maintainer, author, publish):
     if not report["skills"]:
         return
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"pr-{number}-{base[:12]}-{head[:12]}.json"
+    path = out / f"pr-{number}-{base[:12]}-{head[:12]}-{REVIEW_VERSION}.json"
     write_report(report, path)
     print(f"PR #{number} {head[:12]} {path}", flush=True)
     if any(row.get("review", {}).get("error") for row in report["skills"]):
@@ -121,20 +153,19 @@ def main():
             "Authorization": f"Bearer {os.environ['SKILL_INTAKE_GITHUB_TOKEN']}",
             "User-Agent": "CloudPSS-Skill-Intake",
         })
-        with build_opener(NoRedirect()).open(request, timeout=30) as response:
-            author = json.load(response)["login"]
+        author = request_json(request, timeout=30)["login"]
     while True:
         failed = False
         try:
             prs = [github(f"pulls/{args.pr}")] if args.pr else pages("pulls?state=open&base=skills%2Fextensions")
             for pr in prs:
                 try:
-                    process(pr, args.output, args.maintainer, author, args.publish)
+                    process(pr, args.output, args.maintainer, author, args.publish, targeted=args.pr is not None)
                 except Exception as exc:
-                    print(f"PR #{pr['number']}: {type(exc).__name__}", flush=True)
+                    print(f"PR #{pr['number']}: {type(exc).__name__}: {exc}", flush=True)
                     failed = True
         except Exception as exc:
-            print(f"GitHub polling failed: {type(exc).__name__}", flush=True)
+            print(f"GitHub polling failed: {type(exc).__name__}: {exc}", flush=True)
             failed = True
         if args.watch is None:
             return int(failed)
