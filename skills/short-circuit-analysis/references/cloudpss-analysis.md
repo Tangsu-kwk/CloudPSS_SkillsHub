@@ -4,6 +4,8 @@
 
 ## 查活动故障或核对工作副本
 
+运行 `python -B scripts/analyze.py doctor` 检查当前解释器、依赖版本和认证配置。此命令不联网，`authentication_configured` 仅表示存在配置。依赖不匹配时用同一解释器执行 `python -m pip install -r requirements.txt` 后复查。建模和短路分析共用 cloudpss 5.0.10。
+
 ```text
 python -B <Skill>/scripts/analyze.py inspect --rid <model/owner/key>
 python -B <Skill>/scripts/analyze.py verify --handoff <handoff.json>
@@ -27,6 +29,10 @@ python -B <Skill>/scripts/analyze.py run --handoff <handoff.json> --output-dir <
 
 ## 可选分析参数
 
+在 `--options` 文件中用 `channels.mode` 选择测点。默认 `primary` 选择首个可用来源，默认最多三个分量。`all_declared` 遍历目标故障及故障母线已声明并核实单位的来源。`explicit` 按元件 ID 和声明的信号名选择整组分量，例如 `{"channels":{"mode":"explicit","targets":[{"component_id":"fault1","channel":"#Ifault"}]}}`。后两种模式读取完整分量，不能和等效电流配置混用。工作副本仍受交接绑定限制。结果中的 `channel_selection.selected` 和 `skipped` 记录选择及遗漏原因。
+
+相邻窗口共享端点时，投入样点属于故障窗，切除样点属于故障后窗。用 `boundary_policy` 区分新结果和旧版双闭区间。各窗须在分析时段内，故障子窗须在故障窗内。故障窗至少两个样点，子窗不足两个样点时对应指标为空，`steady_fault_window_issue` 为 `insufficient_samples`。样点数仅表示数据可用程度，工程适用性还要结合采样率和故障持续时间判断。
+
 `run` 接受 `--options <JSON文件>` 和 `--timeout <秒>`。故障窗默认取自目标故障的起止时间。默认分析时段来自实际提交的 EMT 方案，自定义时间窗也必须在该方案时域内。运行时按拓扑解析故障端点，三相派生计算使用模型基准电压。单相、两相和明确选定的单支路事件可在缺少基准电压时提取直接电流指标。
 
 | 对象 | 常用字段 |
@@ -49,3 +55,4 @@ python -B <Skill>/scripts/analyze.py resume --task-id <CloudPSS任务ID> --outpu
 - `status` 查询服务端当前状态。`fetch` 读取已完成的 EMT 任务，把原始通道导出为 CSV 和索引。
 - `resume` 用原目录的回执和分析上下文校验任务身份，按提交时保存的量测、单位和时间窗继续生成分析文件。早期任务如果只有 ID 或旧回执，使用 `fetch` 获取波形，再根据已有证据解读。
 - 任务仍在运行时，`fetch` 和 `resume` 返回 `pending`。任务失败、波形流不可用或分析上下文不符时返回具体错误。这三个命令只读取已有任务。
+- `run` 提交后失败时先看 `server_status`。状态未知用 `status` 核实，运行中或已完成且交付中断用 `resume`。若返回 `check_measurement`，核对已完成任务的测点配置。服务端失败时按 `inspect_failure` 查看诊断记录。回执和上下文一致且产物完整时 `resume` 返回 `analysis_reused`。恢复过程保留错误文件，以最后发布的 `task.json` 为完成标志。

@@ -1,11 +1,35 @@
 """Inspect models, verify handoffs, run EMT, or screen existing results."""
 
 import argparse
+from importlib import metadata
+import os
 from contextlib import redirect_stdout
 import json
 from pathlib import Path
 import re
 import sys
+
+
+def doctor():
+    versions = {}
+    issues = []
+    requirements = Path(__file__).resolve().parents[1] / "requirements.txt"
+    for line in requirements.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        name, expected = line.strip().split("==")
+        try:
+            versions[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            versions[name] = None
+        if versions[name] != expected:
+            issues.append(f"{name} requires {expected}, found {versions[name]}")
+    return {
+        "python": sys.executable, "dependencies": versions, "issues": issues,
+        "status": "issues" if issues else "ready",
+        "authentication_configured": any(os.getenv(key, "").strip() for key in
+                                         ("CLOUDPSS_TOKEN", "CLOUDPSS_LOGIN_TOKEN", "SIMSTUDIO_TOKEN")),
+    }
 
 
 def model_rid(value):
@@ -50,6 +74,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     inspect = commands.add_parser("inspect", help="List active faults on a saved model without submitting EMT")
+    commands.add_parser("doctor", help="Check local dependencies without contacting CloudPSS")
     inspect.add_argument("--rid", required=True, type=model_rid)
     verify = commands.add_parser("verify", help="Verify a local auxiliary-modeling handoff")
     verify.add_argument("--handoff", required=True, type=Path)
@@ -85,7 +110,9 @@ def main(argv=None):
         parser.error("A handoff already specifies the target fault and both schemes")
 
     try:
-        if args.command == "inspect":
+        if args.command == "doctor":
+            result = doctor()
+        elif args.command == "inspect":
             from short_circuit.runtime import inspect_fault_candidates_from_source
 
             result = inspect_fault_candidates_from_source(args.rid)
