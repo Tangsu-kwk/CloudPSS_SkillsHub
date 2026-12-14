@@ -85,7 +85,7 @@ def rule_error(rule):
     bounds = [rule[k] for k in ("min", "max") if k in rule]
     if not bounds:
         return "missing_threshold"
-    if not all(finite(value) for value in bounds):
+    if not all(finite(value) and value >= 0 for value in bounds):
         return "invalid_threshold"
     if any(type(rule.get(k, True)) is not bool for k in ("min_inclusive", "max_inclusive", "all_channels")):
         return "invalid_boolean_option"
@@ -115,7 +115,8 @@ def screen_channel(row, channel, index, rule, window):
     unit = object_or_empty(channel.get("unit")).get("normalized_unit")
     value = analysis.get(rule["metric"])
     window_kind = METRICS[rule["metric"]]
-    actual = [analysis.get(f"{window_kind}_{end}") for end in ("start", "end")]
+    sample_keys = [f"{window_kind}_{end}" for end in ("start", "end")]
+    actual = [analysis.get(key) for key in sample_keys]
     row = {**row, "component_id": source.get("component_id"), "unit": unit,
            "channel": channel.get("channel"), "plot_index": channel.get("plot_index"),
            "value": value if finite(value) else None, "window_kind": window_kind,
@@ -131,6 +132,12 @@ def screen_channel(row, channel, index, rule, window):
     if "window" in rule and any(not math.isclose(a, b, rel_tol=0, abs_tol=1e-9)
                                 for a, b in zip(rule["window"], window)):
         return {**row, "reason": "window_mismatch"}
+    if any(key in analysis for key in sample_keys):
+        if not valid_window(actual):
+            return {**row, "reason": "invalid_sample_window"}
+        # First and last samples can fall inside the requested interval.
+        if actual[0] < window[0] - 1e-9 or actual[1] > window[1] + 1e-9:
+            return {**row, "reason": "sample_window_mismatch"}
     if not nonempty(unit) or unit != rule["unit"]:
         return {**row, "reason": "unit_mismatch" if nonempty(unit) else "missing_result_unit"}
     upper, lower = rule.get("max"), rule.get("min")
@@ -152,6 +159,20 @@ def incomplete_result(result):
     return False
 
 
+def channel_inventory_error(result, channels):
+    summary = object_or_empty(result.get("summary"))
+    if "channel_count" in summary:
+        count = summary["channel_count"]
+        if type(count) is not int or count != len(channels):
+            return "channel_count_mismatch"
+    for channel in channels:
+        if not isinstance(channel, dict) or not nonempty(channel.get("kind")):
+            return "invalid_channel_record"
+        if channel["kind"] == "current" and not nonempty(channel.get("channel")):
+            return "invalid_channel_record"
+    return None
+
+
 def screen_result(path, rules):
     try:
         result = read_json(path)
@@ -171,6 +192,7 @@ def screen_result(path, rules):
             error = "result_not_complete"
         elif not nonempty(identity["task_id"]) or not isinstance(channels, list):
             error = "missing_result_identity_or_channels"
+    inventory_error = channel_inventory_error(result, channels) if not error else None
     for rule in rules:
         row = {"result_file": str(path.resolve()), **identity, "rule_id": rule["id"],
                "selector": {key: rule[key] for key in sorted(SELECTORS) if key in rule},
@@ -188,6 +210,10 @@ def screen_result(path, rules):
         matches = [(i, c) for i, c in enumerate(channels)
                    if isinstance(c, dict) and c.get("kind") == "current"
                    and nonempty(c.get("channel")) and source_matches(c, rule)]
+        if rule.get("all_channels") and inventory_error:
+            yield {**row, "reason": inventory_error}
+            if not matches:
+                continue
         if not matches:
             yield {**row, "reason": "channel_not_found"}
         elif len(matches) > 1 and not rule.get("all_channels"):
