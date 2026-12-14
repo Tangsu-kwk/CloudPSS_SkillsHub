@@ -6,7 +6,9 @@
 
 ### 环境、依赖与鉴权
 
-先用实际 Python 解释器执行 `doctor`。已验证 Python 3.12.13、官方 `cloudpss==5.0.10`、自研 `automodeling==0.1.0`（导入 `auto_modeling`）与 `mirascript==0.1.103`。官方包提供 Model、鉴权和平台基础调用，自研模块提供 MCP 对应建模、检查、保存与结果能力；不要把 `automodeling` 与其他同名安装混用。
+本分支按客户离线环境固定使用 Python SDK 5.0.7。建模入口和官方校验子进程自动加载 `scripts/cloudpss_compat.py`，补齐表达式变量读取及元件 `context`、`style` 的缺省值。直接使用随包 wheel 时也要先调用 `sdk_bootstrap.activate()`。离线安装前，将 `PIP_NO_INDEX=1` 和 `PIP_FIND_LINKS` 指向的本地依赖包目录配置在安装进程环境中。
+
+先用实际 Python 解释器执行 `doctor`。已验证 Python 3.12.13、官方 `cloudpss==5.0.7`、自研 `automodeling==0.1.0+sdk507`（导入 `auto_modeling`）与 `mirascript==0.1.103`。官方包提供 Model、鉴权和平台基础调用，自研模块提供 MCP 对应建模、检查、保存与结果能力；不要把 `automodeling` 与其他同名安装混用。
 
 PowerShell 示例（`$skill` 为当前已加载 Skill 的实际目录，`$task` 为调用方工作区下 `outputs/<本次任务名>` 的绝对路径）：
 
@@ -169,7 +171,7 @@ from auto_modeling.diagram_edit import add_diagram_component, add_dynamic_diagra
 
 ## 项目级检查与报错闭环
 
-`project_task.py check` 在原项目检查报告附上 `official_check`。CloudPSS 5.0.10 的 `Checker` 使用独立进程，按实际选定方案检查表达式和连接。明确错误或检查失败会阻止保存或新提交。`partial` 表示有未完成的检查，包括条件求值失败或官方检查器不认识定义中的端口连接类型。保留未完成阶段的诊断，结合随包检查核对受影响端口。检查输入中的缺省启用条件按启用处理，报告列出对应定义和端口。
+`project_task.py check` 在原项目检查报告附上 `official_check`。CloudPSS 5.0.7 的 `Checker` 使用独立进程，按实际选定方案检查表达式和连接。明确错误或检查失败会阻止保存或新提交。`partial` 表示有未完成的检查，包括条件求值失败或官方检查器不认识定义中的端口连接类型。保留未完成阶段的诊断，结合随包检查核对受影响端口。检查输入中的缺省启用条件按启用处理，报告列出对应定义和端口。
 
 网页 Ctrl+M 是项目级模型检查的操作入口；独立工作流使用以下 SDK 路径，不自动操作浏览器。先完成 SDK 鉴权配置，再执行：
 

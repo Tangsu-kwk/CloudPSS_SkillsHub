@@ -6,8 +6,6 @@ import subprocess
 import sys
 import venv
 
-SKILL = Path(__file__).resolve().parents[1]
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -20,10 +18,9 @@ def main():
     if not target.exists():
         venv.EnvBuilder(with_pip=True).create(target)
     python = target / ('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
-    manifest = json.loads((SKILL / 'assets/sdk/bundle.json').read_text(encoding='utf-8'))
-    from sdk_bootstrap import activate
-    activate()  # Verify bundled file before installing it.
-    wheel = str(SKILL / 'assets/sdk' / manifest['wheel']) + ('[job-plots]' if args.plots else '')
+    from sdk_bootstrap import verify_wheel
+    bundled_wheel, _ = verify_wheel()
+    wheel = str(bundled_wheel) + ('[job-plots]' if args.plots else '')
     result = subprocess.run([str(python), '-m', 'pip', 'install', wheel], check=False)
     if result.returncode:
         return result.returncode

@@ -1,4 +1,4 @@
-"""Run the CloudPSS 5.0.10 Checker in an isolated process."""
+"""Run the CloudPSS Checker in an isolated process."""
 
 import argparse
 from contextlib import redirect_stderr, redirect_stdout
@@ -37,6 +37,8 @@ def require_official_check(report):
 
 
 def worker(payload):
+    from cloudpss_compat import apply_compat
+    apply_compat()
     from cloudpss import Model
     from cloudpss.model.check import Checker
     from cloudpss.model.check.environments import env
@@ -95,7 +97,7 @@ def worker(payload):
             return {'status': 'issues' if any(p['level'] == 'error' for p in problems) else 'partial',
                     'stage': stage, 'coverage': ['expressions'], 'problems': problems,
                     'incomplete_connectivity_diagnostics': incomplete,
-                    'limitation': 'CloudPSS 5.0.10 cannot classify connection type true',
+                    'limitation': 'CloudPSS cannot classify connection type true',
                     'unsupported_connections': unsupported_connections,
                     'normalized_pin_conditions': normalized,
                     'config_index': config_index, 'job_index': job_index}
