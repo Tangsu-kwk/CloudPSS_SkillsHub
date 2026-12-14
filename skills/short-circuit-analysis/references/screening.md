@@ -10,6 +10,8 @@ python -B scripts/analyze.py screen --result case-a/analysis_result.json --resul
 
 ## 规则配置
 
+筛查限于分析文件里的测点。若要覆盖全部直接电流来源，分析时选 `channels.mode=all_declared`。全通道筛查遇到跳过的来源会追加 `incomplete_channel_coverage`，请逐项说明缺失范围。故障子窗样点不足时，仅该子窗的指标返回 `insufficient_samples`。
+
 有效值和绝对峰值的上下限均须为非负有限数，零有效。筛查只判断指定指标与限值的数值关系。校核断路器开断能力时，需另外确认开断时刻、电流分量和适用标准，不能用故障窗总 RMS 直接给出设备合格结论。
 
 如果结果提供采样边界，首尾样点应按时间递增且落在分析窗内，允许 1 纳秒的浮点误差。边界残缺或越出分析窗时，该项无法判定。旧结果缺少两端记录时沿用分析窗，实际采样范围未知。

@@ -125,6 +125,8 @@ def screen_channel(row, channel, index, rule, window):
            "source_field": f"channels[{index}].analysis.{rule['metric']}"}
     if analysis.get("method") != "direct_current_channel":
         return {**row, "reason": "unsupported_channel_method"}
+    if window_kind == "steady_fault_window" and analysis.get("steady_fault_window_issue"):
+        return {**row, "reason": "insufficient_samples"}
     if not finite(value) or value < 0:
         return {**row, "reason": "missing_or_invalid_metric"}
     if not valid_window(window):
@@ -160,6 +162,9 @@ def incomplete_result(result):
 
 
 def channel_inventory_error(result, channels):
+    selection = object_or_empty(result.get("channel_selection"))
+    if selection.get("skipped"):
+        return "incomplete_channel_coverage"
     summary = object_or_empty(result.get("summary"))
     if "channel_count" in summary:
         count = summary["channel_count"]

@@ -8,6 +8,9 @@ import math
 import os
 import re
 import time
+from contextlib import contextmanager
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -795,6 +798,7 @@ def _merge_analysis_config(
                 float(merged["analysis"].get("steady_fault_trim_fraction", 0.2)),
             )
         )
+    merged["analysis"]["declared_current_sources"] = defaults["analysis"]["declared_current_sources"]
     merged["analysis"]["_steady_fault_window_explicit"] = (
         supplied_analysis.get("steady_fault_window") is not None
     )
@@ -824,6 +828,21 @@ def _merge_analysis_config(
     return merged
 
 
+def _validate_window_order(analysis, window):
+    outer = analysis.get("analysis_window") or window
+    if not all(analysis.get(k) for k in ("fault_window", "prefault_window", "postfault_window")):
+        raise ValueError("Required event windows cannot be empty")
+    fault = analysis["fault_window"]
+    _steady_fault_window(fault, float(analysis.get("steady_fault_trim_fraction", 0.2)))
+    for key in ("prefault_window", "fault_window", "postfault_window", "steady_fault_window"):
+        bounds = analysis.get(key)
+        parent = fault if key == "steady_fault_window" else outer
+        if bounds and not parent[0] <= bounds[0] < bounds[1] <= parent[1]:
+            raise ValueError(f"{key} must be inside {parent}")
+    if analysis["prefault_window"][1] > fault[0] or fault[1] > analysis["postfault_window"][0]:
+        raise ValueError("Pre-fault, fault and post-fault windows must be ordered without overlap")
+
+
 def _validate_analysis_channel_prerequisites(
     snapshot: dict[str, Any],
     resolved_config: dict[str, Any],
@@ -833,6 +852,7 @@ def _validate_analysis_channel_prerequisites(
     candidates = snapshot.get("declared_current_source_candidates", [])
     equivalent_pairs = resolved_config.get("channels", {}).get("equivalent_pairs", [])
     _check_equivalent_fault(resolved_config["analysis"].get("fault_type"), equivalent_pairs)
+    _channel_selection(resolved_config["channels"], declared_sources)
     if declared_sources or equivalent_pairs:
         return
     fault_bus = snapshot.get("voltage_resolution", {}).get("fault_bus")
@@ -1337,8 +1357,71 @@ def select_emt_schemes(model, job_index=None, config_index=None):
     return {"job_index": job_index, "config_index": config_index}
 
 
+@contextmanager
+def _publication_lock(path):
+    # Kernel locks are released even if the worker exits during publication.
+    with path.open("a+b") as stream:
+        if os.name == "nt":
+            import msvcrt
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
 def write_analysis_artifacts(model, job, resolved_config, snapshot, output_directory, progress, *, recovered=False):
-    """Generate analysis files from an already submitted job."""
+    """Publish task.json last. A partial attempt never replaces a complete result."""
+    task_id = _task_id_from_job(job)
+    target = output_directory / _safe_path_part(task_id, "task")
+    if complete_artifacts(target, task_id):
+        return {"task_id": task_id}
+    with TemporaryDirectory(dir=output_directory) as temporary:
+        root = Path(temporary)
+        _generate_artifacts(model, job, resolved_config, snapshot, root, progress, recovered=recovered)
+        staged = root / target.name
+        if not complete_artifacts(staged, task_id):
+            raise RuntimeError("Incomplete staged analysis")
+        target.mkdir(exist_ok=True)
+        # The exclusive lock is held only during publication, never during remote reads.
+        with _publication_lock(target / ".publishing"):
+            if complete_artifacts(target, task_id):
+                return {"task_id": task_id}
+            marker = target / "task.json"
+            if marker.exists():
+                marker.rename(target / f"partial-{uuid4().hex}.json")
+            for path in staged.rglob("*"):
+                if path.is_file() and path != staged / "task.json":
+                    destination = target / path.relative_to(staged)
+                    destination.parent.mkdir(exist_ok=True)
+                    path.replace(destination)
+            (staged / "task.json").replace(marker)
+    return {"task_id": task_id}
+
+
+def complete_artifacts(directory, task_id):
+    try:
+        def read(name):
+            return json.loads((directory / name).read_bytes())
+
+        marker = read("task.json")
+        if marker["task_id"] != task_id or marker["status"] != "complete":
+            return False
+        if read("analysis_result.json")["task_id"] != task_id:
+            return False
+        index = read("raw_waveforms/index.json")
+        files = ["model_parameters.json", "waveform.csv", "waveform_summary.json",
+             "summary.csv", "analysis_report.md", "analysis_code.py"]
+        files.extend(row["csv_path"] for row in index["channels"])
+        return len(index["channels"]) == index["channel_count"] and all(
+            (directory / name).is_file() and (directory / name).stat().st_size for name in files
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _generate_artifacts(model, job, resolved_config, snapshot, output_directory, progress, *, recovered):
     task_id = _task_id_from_job(job)
     source = progress["source"]
     result = run_short_circuit_analysis(
@@ -1347,6 +1430,9 @@ def write_analysis_artifacts(model, job, resolved_config, snapshot, output_direc
         job=job,
     )
     result["task_id"] = task_id
+    if result["channel_selection"]["mode"] in ("primary", "all_declared") and not progress.get("workspace"):
+        for failure in snapshot.get("current_unit_resolution_failures", []):
+            result["channel_selection"]["skipped"].append({**failure, "reason": "unverified_unit"})
     result["fault_connection_resolution"] = copy.deepcopy(snapshot.get("voltage_resolution"))
     result["provenance"] = {
         "model_parameters": "CloudPSS SDK Model.toJSON and Model.getAllComponents",
@@ -1407,6 +1493,11 @@ def write_analysis_artifacts(model, job, resolved_config, snapshot, output_direc
         "analysis_report": markdown_metadata,
         "analysis_code": analysis_code_metadata,
     }
+    if result["channel_selection"]["skipped"]:
+        with markdown_path.open("a", encoding="utf-8") as report:
+            report.write("\n## Skipped current sources\n")
+            for skipped in result["channel_selection"]["skipped"]:
+                report.write(f"- {skipped.get('component_id')} / {skipped.get('channel')}: {skipped['reason']}\n")
     _write_json(model_parameters_path, snapshot)
     _write_json(analysis_path, result)
     _write_json(
@@ -1513,6 +1604,7 @@ def analyze_model_from_source(
                 and window[0] <= requested_window[0] < requested_window[1] <= window[1]
             ):
                 raise ValueError(f"{name} must be inside the selected EMT time range {window}")
+        _validate_window_order(resolved_config["analysis"], window)
         _validate_analysis_channel_prerequisites(snapshot, resolved_config)
         _emit_stage(stage)
         stage = "emt_analysis"
@@ -1543,6 +1635,7 @@ def analyze_model_from_source(
 
         job = run_emt(model, timeout=timeout, on_submit=record_job, **selected)
         simulation_completed = True
+        stage = "artifact_generation"
         task_id = _task_id_from_job(job)
         write_analysis_artifacts(model, job, resolved_config, snapshot, target_dir, progress)
         _emit_stage(stage)
@@ -1574,12 +1667,50 @@ def analyze_model_from_source(
         else:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
             error_path = target_dir / f"analysis_error_{timestamp}.json"
+        recovery = {}
+        if task_id:
+            recovery = _recovery_advice(task_id, target_dir, exc)
+            if recovery["server_status"] != "COMPLETED":
+                simulation_completed = False
+            if recovery["server_status"] == "FAILED":
+                error["local_error"] = error["error"]
+                error["error"] = "CloudPSS EMT task FAILED"
+            error.update(recovery)
+            if error_path.exists():
+                error_path = error_dir / f"analysis_error_{uuid4().hex}.json"
         _write_json(error_path, error)
         exc.public_error = {"stage": stage, "error_type": type(exc).__name__,
-                            "message": str(exc), "simulation_completed": simulation_completed,
+                            "message": error["error"], **recovery, "simulation_completed": simulation_completed,
                             "files_saved": False, "task_id": task_id,
                             "error_file": str(error_path)}
         raise
+
+
+class MissingMeasurement(RuntimeError):
+    """Waveforms exist, but the requested current was not recorded."""
+
+
+def _recovery_advice(task_id, output_dir, exc):
+    try:
+        from .task_recovery import read_task
+        state = read_task(task_id, action="status", timeout=10)["server_status"]
+    except Exception:
+        state = "UNKNOWN"
+    action = "status"
+    if state in {"FAILED", "CANCELLED", "CANCELED"}:
+        action = "inspect_failure"
+    elif state == "COMPLETED" and isinstance(exc, MissingMeasurement):
+        action = "check_measurement"
+    elif state in {"COMPLETED", "WAITING", "RUNNING", "QUEUED", "PENDING", "CREATED"}:
+        action = "resume"
+    advice = {"server_status": state, "next_action": action, "recoverable": action == "resume",
+              "output_dir": str(output_dir)}
+    if action in ("status", "resume"):
+        args = ["python", "scripts/analyze.py", action, "--task-id", task_id]
+        if action == "resume":
+            args.extend(["--output-dir", str(output_dir)])
+        advice["next_command"] = args
+    return advice
 
 
 def wait_for_completion(job, timeout: int = 300, interval: int = 3) -> int:
@@ -1607,7 +1738,7 @@ def run_emt(model, *, timeout: int = 300, job_index=None, config_index=None, on_
     if final_status == 2:
         raise RuntimeError("EMT job failed")
     if job.result is None:
-        raise RuntimeError("EMT result is empty")
+        raise RuntimeError("EMT result has no waveform plots")
     logs = job.result.getMessagesByType("log") if hasattr(job.result, "getMessagesByType") else []
     errors = [m.get("data", {}).get("content", "") for m in logs
               if m.get("data", {}).get("level") in {"error", "fatal"}]
@@ -1615,6 +1746,8 @@ def run_emt(model, *, timeout: int = 300, job_index=None, config_index=None, on_
         exc = RuntimeError("EMT execution failed: " + "; ".join(errors)[:2000])
         exc.emt_task_id = _task_id_from_job(job)
         raise exc
+    if not any(job.result.getPlotChannelNames(i) for i, _ in enumerate(job.result.getPlots())):
+        raise RuntimeError("EMT result has no waveform plots")
     return job
 
 
@@ -1847,15 +1980,48 @@ def _auto_select_current_traces(
     return candidates[:max_channels]
 
 
+def _channel_selection(channels, sources):
+    mode = channels.get("mode", "primary")
+    if mode not in ("primary", "all_declared", "explicit"):
+        raise ValueError("channels.mode must be primary, all_declared or explicit")
+    if mode != "primary" and channels.get("equivalent_pairs"):
+        raise ValueError("Direct current selection cannot be combined with equivalent_pairs")
+    if mode != "explicit":
+        if "targets" in channels:
+            raise ValueError("channels.targets requires explicit mode")
+        return mode, []
+    targets = channels.get("targets")
+    if not isinstance(targets, list) or not targets:
+        raise ValueError("explicit mode requires channels.targets")
+    for target in targets:
+        if not isinstance(target, dict) or set(target) != {"component_id", "channel"}:
+            raise ValueError("Each target requires component_id and channel")
+        if not all(isinstance(v, str) and v.strip() for v in target.values()):
+            raise ValueError("component_id and channel must be non-empty strings")
+        if not any(all(source.get(k) == v for k, v in target.items()) for source in sources):
+            raise ValueError(f"Undeclared or unverified current source: {target}")
+    return mode, targets
+
+
 def _select_declared_current_traces(
     result,
     max_channels: int,
     declared_sources: list[dict[str, Any]],
+    *, mode="primary", targets=(), skipped=None,
 ) -> list[dict[str, Any]]:
     """Select traces only from model-declared fault or fault-bus channels."""
     if max_channels < 1:
         raise ValueError("channels.auto_max_channels must be positive")
+    selected = []
+    skipped = [] if skipped is None else skipped
     for source in declared_sources:
+        identity = {key: source.get(key) for key in ("component_id", "channel")}
+        if mode == "explicit" and identity not in targets:
+            skipped.append({**identity, "reason": "not_requested"})
+            continue
+        if mode == "primary" and selected:
+            skipped.append({**identity, "reason": "secondary_source"})
+            continue
         channel_stem = _source_text(source.get("channel"))
         if not channel_stem:
             continue
@@ -1891,11 +2057,15 @@ def _select_declared_current_traces(
                     "declared_source": dict(source),
                 }
         if not candidates:
+            skipped.append({**identity, "reason": "missing_waveform"})
             continue
+        if any(item["declared_source"]["channel"] == channel_stem for item in selected):
+            raise ValueError(f"Ambiguous declared source for {channel_stem}")
         if None in candidates:
             if len(candidates) != 1 or expected not in (None, 1):
                 raise ValueError(f"Inconsistent scalar and component output for {channel_stem!r}; expected dimension {expected}")
-            return [candidates[None]]
+            selected.append(candidates[None])
+            continue
         indices = sorted(candidates)
         expected_count = expected if expected is not None else len(indices)
         if len(indices) != expected_count or any(index != offset for offset, index in enumerate(indices)):
@@ -1903,8 +2073,11 @@ def _select_declared_current_traces(
                 f"Incomplete or unexpected EMT current components for {channel_stem!r}: "
                 f"received indices {indices}, expected {expected_count} contiguous indices from 0"
             )
-        return [candidates[index] for index in indices[:max_channels]]
-    return []
+        chosen = indices[:max_channels] if mode == "primary" else indices
+        if len(chosen) < len(indices):
+            skipped.append({**identity, "reason": "channel_cap", "indices": indices[max_channels:]})
+        selected.extend(candidates[index] for index in chosen)
+    return selected
 
 
 def _validate_fault_related_channels(
@@ -2010,6 +2183,7 @@ def _window_values(
     *,
     default_start: float,
     default_end: float,
+    exclude_end: bool = False,
 ) -> tuple[list[float], list[float]]:
     if window:
         if len(window) != 2:
@@ -2034,7 +2208,7 @@ def _window_values(
     out_x: list[float] = []
     out_y: list[float] = []
     for x_value, y_value in zip(x_values, y_values):
-        if start <= x_value <= end:
+        if start <= x_value <= end and not (exclude_end and x_value == end):
             out_x.append(x_value)
             out_y.append(y_value)
     return out_x, out_y
@@ -2221,13 +2395,29 @@ def analyze_short_circuit_trace(
     total_start = x_raw[0]
     total_end = x_raw[-1]
     win_x, win_y = _window_values(x_raw, y_raw, analysis_window, default_start=total_start, default_end=total_end)
-    if len(win_x) < min_samples:
+    if len(win_x) < max(2, min_samples):
         raise ValueError(f"Not enough samples in analysis window: {len(win_x)} < {min_samples}")
 
     defaults = _default_windows(win_x)
-    _, prefault_values = _window_values(win_x, win_y, prefault_window, default_start=defaults["prefault"][0], default_end=defaults["prefault"][1])
-    fault_x, fault_values = _window_values(win_x, win_y, fault_window, default_start=defaults["fault"][0], default_end=defaults["fault"][1])
-    _, postfault_values = _window_values(win_x, win_y, postfault_window, default_start=defaults["postfault"][0], default_end=defaults["postfault"][1])
+    pre = prefault_window or defaults["prefault"]
+    fault = fault_window or defaults["fault"]
+    post = postfault_window or defaults["postfault"]
+
+    def samples(bounds, name, exclude_end=False):
+        times, values = _window_values(
+            win_x, win_y, bounds, default_start=bounds[0], default_end=bounds[1],
+            exclude_end=exclude_end,
+        )
+        if not times:
+            raise ValueError(f"{name} {bounds} contains no samples; first sample interval "
+                             f"is {win_x[1] - win_x[0]:g} s")
+        return times, values
+
+    _, prefault_values = samples(pre, "prefault_window", pre[1] == fault[0])
+    fault_x, fault_values = samples(fault, "fault_window", fault[1] == post[0])
+    _, postfault_values = samples(post, "postfault_window")
+    if len(fault_x) < 2:
+        raise ValueError(f"fault_window {fault} requires at least two samples")
     selected_fault_window = [fault_x[0], fault_x[-1]]
     steady_window = _steady_fault_window(
         steady_fault_window or selected_fault_window,
@@ -2249,19 +2439,17 @@ def analyze_short_circuit_trace(
         list(steady_window) if steady_window else None,
         default_start=selected_fault_window[0],
         default_end=selected_fault_window[1],
+        exclude_end=steady_window[1] == fault[1] == post[0],
     )
-    if not prefault_values or not fault_values or not postfault_values:
-        raise ValueError("One or more analysis windows contain no data")
-    if not steady_values:
-        raise ValueError("Steady fault window contains no data")
+    steady_valid = len(steady_values) >= 2
 
     peak_current = _peak(win_y)
     fault_peak = _peak(fault_values)
     prefault_rms = _rms(prefault_values)
     fault_rms = _rms(fault_values)
     postfault_rms = _rms(postfault_values)
-    steady_fault_peak = _peak(steady_values)
-    steady_fault_rms = _rms(steady_values)
+    steady_fault_peak = _peak(steady_values) if steady_valid else None
+    steady_fault_rms = _rms(steady_values) if steady_valid else None
     # The signed mean is the DC component estimate over the selected fault window.
     dc_offset = _mean(fault_values)
     min_current = min(win_y)
@@ -2275,8 +2463,13 @@ def analyze_short_circuit_trace(
         "t_end": win_x[-1],
         "fault_window_start": fault_x[0],
         "fault_window_end": fault_x[-1],
-        "steady_fault_window_start": steady_x[0],
-        "steady_fault_window_end": steady_x[-1],
+        "steady_fault_window_start": steady_x[0] if steady_x else None,
+        "steady_fault_window_end": steady_x[-1] if steady_x else None,
+        "steady_fault_window_issue": None if steady_valid else "insufficient_samples",
+        "fault_window_sample_count": len(fault_x),
+        "prefault_window_sample_count": len(prefault_values),
+        "postfault_window_sample_count": len(postfault_values),
+        "boundary_policy": "shared_endpoints_belong_to_later_window",
         "steady_fault_window_sample_count": len(steady_x),
         "steady_fault_window_policy": (
             "explicit" if steady_fault_window else f"trim_{steady_fault_trim_fraction:g}_each_side"
@@ -2290,14 +2483,14 @@ def analyze_short_circuit_trace(
         "prefault_rms_current": prefault_rms,
         "fault_rms_current": fault_rms,
         "steady_fault_rms_current": steady_fault_rms,
-        "steady_to_fault_rms_ratio": steady_fault_rms / fault_rms if fault_rms > 1e-12 else None,
+        "steady_to_fault_rms_ratio": steady_fault_rms / fault_rms if steady_valid and fault_rms > 1e-12 else None,
         "postfault_rms_current": postfault_rms,
         "fault_to_prefault_rms_ratio": fault_rms / prefault_rms if prefault_rms > 1e-12 else None,
         "postfault_to_prefault_rms_ratio": postfault_rms / prefault_rms if prefault_rms > 1e-12 else None,
         "dc_offset_estimate": dc_offset,
         "short_circuit_mva": _short_circuit_mva(fault_rms, base_voltage_kv) if base_voltage_kv is not None else None,
         "steady_fault_short_circuit_mva": (
-            _short_circuit_mva(steady_fault_rms, base_voltage_kv) if base_voltage_kv is not None else None
+            _short_circuit_mva(steady_fault_rms, base_voltage_kv) if steady_valid and base_voltage_kv is not None else None
         ),
     }
 
@@ -2420,6 +2613,9 @@ def run_short_circuit_analysis(
 
     equivalent_selected = _select_equivalent_pairs(job.result, resolved["equivalent_pairs"]) if resolved["equivalent_pairs"] else []
     selected: list[dict[str, Any]] = []
+    channels = (config or {}).get("channels", {})
+    mode, targets = _channel_selection(channels, resolved["declared_current_sources"])
+    skipped = []
     if not equivalent_selected:
         declared_sources = list(resolved.get("declared_current_sources", []))
         if not declared_sources:
@@ -2431,7 +2627,7 @@ def run_short_circuit_analysis(
         selected = _select_declared_current_traces(
             job.result,
             resolved["auto_max_channels"],
-            declared_sources,
+            declared_sources, mode=mode, targets=targets, skipped=skipped,
         )
     if selected:
         declared_stems = [
@@ -2446,7 +2642,7 @@ def run_short_circuit_analysis(
             related_tokens=declared_stems,
         )
     if not selected and not equivalent_selected:
-        raise RuntimeError(
+        raise MissingMeasurement(
             "No EMT current channel declared by the active fault element or fault bus was found. "
             f"Fault bus {resolved['fault_bus']!r}: configure the declared channel in the EMT "
             "output before retrying the analysis."
@@ -2562,11 +2758,18 @@ def run_short_circuit_analysis(
 
     max_peak = max(row["analysis"]["peak_current"] for row in rows)
     max_fault_rms = max(row["analysis"]["fault_rms_current"] for row in rows)
-    max_steady_fault_rms = max(row["analysis"]["steady_fault_rms_current"] for row in rows)
-    max_steady_scc = max(row["analysis"]["steady_fault_short_circuit_mva"] for row in rows) if balanced_metrics else None
+    steady = [row["analysis"] for row in rows if row["analysis"]["steady_fault_rms_current"] is not None]
+    max_steady_fault_rms = max((m["steady_fault_rms_current"] for m in steady), default=None)
+    max_steady_scc = max((m["steady_fault_short_circuit_mva"] for m in steady), default=None) if balanced_metrics else None
     max_scc = max(row["analysis"]["short_circuit_mva"] for row in rows) if balanced_metrics else None
     thevenin_summary = _summarize_thevenin(rows)
     result_data = {
+        "channel_selection": {
+            "mode": "equivalent" if equivalent_selected else mode,
+            "selected": [{"component_id": item["declared_source"].get("component_id"),
+                          "channel": item["channel"]} for item in selected],
+            "skipped": skipped,
+        },
         "model": getattr(model, "name", ""),
         "model_rid": getattr(model, "rid", ""),
         "task_id": task_id,

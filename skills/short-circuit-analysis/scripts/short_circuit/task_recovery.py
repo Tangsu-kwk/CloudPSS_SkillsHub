@@ -44,6 +44,9 @@ def read_task(task_id, *, action, output_dir=None, timeout=30):
         raise ValueError("Provide the CloudPSS task UUID")
     if action == "resume":
         receipt, context = _read_context(output_dir, task_id)
+        if runtime.complete_artifacts(output_dir / task_id, task_id):
+            return {"task_id": task_id, "status": "analysis_reused",
+                    "analysis": str(output_dir / task_id / "analysis_result.json")}
     runtime._configure_cloudpss_auth()
     deadline = time.monotonic() + timeout
 
