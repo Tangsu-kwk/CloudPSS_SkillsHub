@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -2382,8 +2383,10 @@ def _steady_fault_window(
         raise ValueError("fault_window must have finite start < end")
     if not 0 <= trim_fraction < 0.5:
         raise ValueError("steady_fault_trim_fraction must be in [0, 0.5)")
-    trim = (end - start) * trim_fraction
-    return start + trim, end - trim
+    # Match decimal CLI bounds even when a sample lies exactly on a trimmed edge.
+    left, right = Decimal(str(start)), Decimal(str(end))
+    trim = (right - left) * Decimal(str(trim_fraction))
+    return float(left + trim), float(right - trim)
 
 
 def analyze_short_circuit_trace(

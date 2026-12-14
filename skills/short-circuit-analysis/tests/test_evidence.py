@@ -62,6 +62,15 @@ class EvidenceTests(unittest.TestCase):
             runtime._write_analysis_markdown(report, result)
             self.assertIn("0.121", report.read_text(encoding="utf-8"))
 
+    def test_h08_exact_trim_boundary(self):
+        self.trace["y"][120] = 30
+        options = dict(fault_window=[.1, .2], prefault_window=[0, .1], postfault_window=[.2, .3])
+        for window in (None, [.12, .18]):
+            result = self.compute(**options, steady_fault_window=window)
+            metrics = result["channels"][0]["analysis"]
+            self.assertEqual(metrics["steady_fault_window_start"], .12)
+            self.assertEqual(metrics["steady_fault_peak_current"], 30)
+
     def test_h02_boundaries(self):
         for side, status in [("min", "below_limit"), ("max", "above_limit")]:
             rule = {side: 20, "max": 20 if side == "max" else 30}
