@@ -1,0 +1,6 @@
+interface:
+  display_name: "正负序耦合阻抗扫频"
+  short_description: "对风电场做网侧/场站侧双端口耦合扫频并按 NB/T 10651 判稳"
+  default_prompt: "使用 $coupled-sweep-analysis 对我的风电场算例做一次正负序耦合阻抗扫频评估。"
+policy:
+  allow_implicit_invocation: true

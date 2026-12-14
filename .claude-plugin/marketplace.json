@@ -21,6 +21,12 @@
       "source": "./plugins/n-1-analysis",
       "description": "CloudPSS N-1 static and transient analysis for single and batch contingencies, with optional interactive HTML reports.",
       "version": "1.1.0"
+    },
+    {
+      "name": "coupled-sweep-analysis",
+      "source": "./plugins/coupled-sweep-analysis",
+      "description": "CloudPSS \u6b63\u8d1f\u5e8f\u8026\u5408\u963b\u6297\u626b\u9891\u5206\u6790\uff0c\u652f\u6301\u7f51\u4fa7\u4e0e\u573a\u7ad9\u4fa7\u53cc\u7aef\u53e3\u626b\u9891\u3001\u7a33\u5b9a\u6027\u8bc4\u4f30\u548c NB/T 10651-2021 \u62a5\u544a\u751f\u6210\u3002",
+      "version": "1.0.0"
     }
   ]
 }

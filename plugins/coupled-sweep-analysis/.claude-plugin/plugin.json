@@ -1,0 +1,16 @@
+{
+  "name": "coupled-sweep-analysis",
+  "version": "1.0.0",
+  "description": "CloudPSS 正负序耦合阻抗扫频分析，支持网侧与场站侧双端口扫频、稳定性评估和 NB/T 10651-2021 报告生成。",
+  "author": {
+    "name": "CloudPSS Team"
+  },
+  "license": "Internal Use Only",
+  "repository": "https://github.com/Tangsu-kwk/CloudPSS_SkillsHub",
+  "keywords": [
+    "cloudpss",
+    "impedance",
+    "frequency-sweep",
+    "stability"
+  ]
+}

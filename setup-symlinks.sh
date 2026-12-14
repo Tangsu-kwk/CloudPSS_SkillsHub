@@ -43,5 +43,7 @@ link ../../../skills/n-1-analysis plugins/n-1-analysis/skills/n-1-analysis
 # cloudpss-sdk-modeling：SDK 通用建模智能体，只挂载识图建模这一个 Skill。
 link ../../../skills/cloudpss-diagram-modeling plugins/cloudpss-sdk-modeling/skills/cloudpss-diagram-modeling
 
+link ../../../skills/coupled-sweep-analysis plugins/coupled-sweep-analysis/skills/coupled-sweep-analysis
+
 echo
 echo "完成。验证读取链路：cat plugins/cloudpss-sdk-modeling/skills/cloudpss-diagram-modeling/SKILL.md | head -3"
