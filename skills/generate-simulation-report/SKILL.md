@@ -23,6 +23,8 @@ description: 供 SimBot 或 PromptToApp 调用，根据 CloudPSS 结果 RID 与�
 
 ## 输入
 
+当用户要求“用现有波形 CSV 和指标 JSON 生成 HTML 报告”时，先核对两份文件是否来自同一任务。若任务标识冲突，先请用户确认要使用哪组结果。
+
 - 已有本地分析产物时，从用户提供的路径、交接或会话工作区取得同一任务的文件。任务 ID 可从分析产物取得。
 - 需要向 CloudPSS 导出时，使用 `result_rid` 和宿主提供的 Token。按[导出契约](references/data-sources.md#cloudpss-结果导出)传入凭据。
 
