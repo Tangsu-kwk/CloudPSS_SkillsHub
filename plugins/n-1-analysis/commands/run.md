@@ -1,8 +1,10 @@
 ---
-description: Run or interpret CloudPSS N-1 static and transient analysis
-argument-hint: "[Model RID and analysis request]"
+description: Run or interpret CloudPSS N-1 analysis and generate interactive HTML reports
+argument-hint: "[Model RID, result RID, or local results and request]"
 ---
 
-Use the n-1-analysis skill for the following request: $ARGUMENTS
+Request: $ARGUMENTS
 
-Follow the skill workflow and honor the requested scope, including explanation-only, script-only, and static-only requests.
+- For analysis or interpretation, use `n-1-analysis`. Honor explanation-only, script-only, and static-only requests.
+- When the user also requests an HTML report, run `generate-simulation-report` after `n-1-analysis`. Pass the original request, analysis findings, and available result files from this run or batch. Identify failed or unevaluated cases in the report.
+- For an HTML report from existing results only, use `generate-simulation-report` directly with the supplied result RID or local files. Do not start a new simulation.
