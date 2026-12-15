@@ -38,8 +38,8 @@ time,channel_a,channel_b,channel_c
 
 ## Plotly.js 绘制与数据密度
 
-- 对有效波形统一使用 Plotly.js。`.report-build/report.source.html` 不写 Plotly 库或 `<script src>`，只保留 `<!-- REPORT_PLOTLY -->`；构建器按交付模式装配固定版本库，详见 `references/development-and-delivery.md`。
-- 默认交付引用固定版本 CDN；仅在用户明确要求断网可用时内嵌本地库。不使用 `latest` 或运行时下载。
+- 对有效波形统一使用 Skill 自带的 `assets/vendor/plotly-2.35.2.min.js`。`.report-build/report.source.html` 不写 Plotly 库或 `<script src>`，只保留 `<!-- REPORT_PLOTLY -->`；构建器直接内嵌该本地库，详见 `references/development-and-delivery.md`。
+- 不得引用 CDN、其他在线图表库、`latest` 或运行时下载；本地库不可用时停止构建。
 - 每个信号列生成一条 trace，横轴使用时间列。
 - 默认使用 `scatter` + `mode: 'lines'`；图表标题、坐标轴和图例来自已确认的列名、单位和用户上下文。
 - 启用悬停查看、缩放、平移、图例显示/隐藏和响应式尺寸；稠密波形提供范围选择。

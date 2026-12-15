@@ -3,13 +3,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {
-  PLOTLY_CDN_URL,
   PLOTLY_MARKER,
-  assertEnvironment,
-  countOccurrences,
-  parseModeArguments
+  assertEnvironment
 } = require('./report-runtime');
-const { CHART_SPECS_ID, RENDERER_ID, attributeValue, collectScriptBlocks, removeBlocks, validateChartContract } = require('./report-chart-contract');
+const { CHART_SPECS_ID, RENDERER_ID, attributeValue, buildRendererPayload, collectScriptBlocks, removeBlocks, validateChartContract } = require('./report-chart-contract');
 
 const MAX_FILE_BYTES = 3 * 1024 * 1024;
 
@@ -22,7 +19,7 @@ function removeLibraryBlock(content, blocks) {
   };
 }
 
-function collectIssues(mode, content, plotly) {
+function collectIssues(content, plotly) {
   const issues = [];
   const warnings = [];
   const blocks = collectScriptBlocks(content);
@@ -45,7 +42,7 @@ function collectIssues(mode, content, plotly) {
     issues.push('Content appears after the HTML root closes.');
   }
 
-  const allowedScriptIds = new Set([CHART_SPECS_ID, 'report-plotly-library', RENDERER_ID, 'report-plotly-fallback']);
+  const allowedScriptIds = new Set([CHART_SPECS_ID, 'report-plotly-library', RENDERER_ID]);
   const contract = validateChartContract(content, allowedScriptIds);
   issues.push(...contract.issues);
   const chartCount = contract.chartCount;
@@ -55,27 +52,13 @@ function collectIssues(mode, content, plotly) {
     .filter(Boolean);
   const libraryBlocks = blocks.filter((block) => /\bid\s*=\s*["']report-plotly-library["']/i.test(block.attributes));
   const rendererBlocks = blocks.filter((block) => attributeValue(block.attributes, 'id') === RENDERER_ID);
-  if (rendererBlocks.length !== 1 || !/Plotly\.newPlot\s*\(/.test(rendererBlocks[0]?.content || '')) {
-    issues.push('Report requires the fixed Plotly renderer.');
+  if (rendererBlocks.length !== 1 || content.slice(rendererBlocks[0].start, rendererBlocks[0].end) !== buildRendererPayload()) {
+    issues.push('Report requires the exact fixed Plotly renderer.');
   }
 
-  if (mode === 'cdn') {
-    if (libraryBlocks.length !== 1) issues.push('CDN mode requires exactly one report-plotly-library script.');
-    if (externalScriptSources.length !== 1 || externalScriptSources[0] !== PLOTLY_CDN_URL) {
-      issues.push('CDN mode must use exactly the fixed Plotly CDN URL.');
-    }
-    if (libraryContent !== '') issues.push('CDN mode must not embed Plotly library code.');
-    if (!blocks.some((block) => /\bid\s*=\s*["']report-plotly-fallback["']/i.test(block.attributes))) {
-      issues.push('CDN mode is missing the Plotly load-failure notice.');
-    }
-  } else {
-    if (externalScriptSources.length !== 0) issues.push('Offline mode must not contain external script sources.');
-    if (libraryBlocks.length !== 1) issues.push('Offline mode requires exactly one embedded Plotly library block.');
-    if (libraryContent !== plotly.trim()) issues.push('Embedded Plotly library does not exactly match the vendor file.');
-    if (blocks.some((block) => /\bid\s*=\s*["']report-plotly-fallback["']/i.test(block.attributes))) {
-      issues.push('Offline mode must not contain the CDN fallback block.');
-    }
-  }
+  if (externalScriptSources.length !== 0) issues.push('Offline report must not contain external script sources.');
+  if (libraryBlocks.length !== 1) issues.push('Offline report requires exactly one embedded Plotly library block.');
+  if (libraryContent !== plotly.trim()) issues.push('Embedded Plotly library does not exactly match the vendor file.');
 
   const byteLength = Buffer.byteLength(content, 'utf8');
   const arrayLiterals = (visibleContent.match(/\[[^\[\]]{80,}\]/g) || []).length;
@@ -86,24 +69,23 @@ function collectIssues(mode, content, plotly) {
 
 try {
   const argumentsList = process.argv.slice(2);
-  if (argumentsList.length !== 3 || argumentsList[0] !== '--mode' || !['cdn', 'offline'].includes(argumentsList[1])) {
-    throw new Error('Usage: node check-report.js --mode <cdn|offline> <report.html>');
+  if (argumentsList.length !== 1) {
+    throw new Error('Usage: node check-report.js <report.html>');
   }
-  const mode = argumentsList[1];
-  const reportPath = argumentsList[2];
+  const [reportPath] = argumentsList;
   const plotly = assertEnvironment();
   const resolvedReport = path.resolve(reportPath);
   if (!fs.existsSync(resolvedReport)) throw new Error(`Report file was not found: ${resolvedReport}`);
 
   const content = fs.readFileSync(resolvedReport, 'utf8');
-  const { issues, warnings, byteLength, chartCount } = collectIssues(mode, content, plotly);
+  const { issues, warnings, byteLength, chartCount } = collectIssues(content, plotly);
   for (const warning of warnings) console.warn(`WARNING: ${warning}`);
   if (issues.length > 0) {
     for (const issue of issues) console.error(`ERROR: ${issue}`);
     process.exitCode = 1;
   } else {
     console.log(`Static report check passed: ${resolvedReport}`);
-    console.log(`Mode: ${mode}; size: ${byteLength} bytes; charts: ${chartCount}; fixed renderer: present.`);
+    console.log(`Size: ${byteLength} bytes; charts: ${chartCount}; fixed renderer: present.`);
   }
 } catch (error) {
   console.error(`ERROR: ${error.message}`);

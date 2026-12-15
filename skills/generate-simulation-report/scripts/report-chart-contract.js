@@ -12,8 +12,17 @@ function collectScriptBlocks(content) {
 }
 
 function attributeValue(attributes, name) {
-  const match = attributes.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']+)["']`, 'i'));
-  return match ? match[1] : null;
+  const match = attributes.match(new RegExp(`(?:^|[\\s/])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
+  return match ? (match[1] ?? match[2] ?? match[3]) : null;
+}
+
+function hasEventHandler(attributes) {
+  const pattern = /(?:^|[\s/])([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g;
+  let match;
+  while ((match = pattern.exec(attributes)) !== null) {
+    if (/^on/i.test(match[1])) return true;
+  }
+  return false;
 }
 
 function removeBlocks(content, blocks) {
@@ -44,6 +53,16 @@ function validateChartContract(content, allowedScriptIds) {
   const markup = removeBlocks(content, blocks);
   const specsBlocks = blocks.filter((block) => attributeValue(block.attributes, 'id') === CHART_SPECS_ID);
   const scriptIds = blocks.map((block) => attributeValue(block.attributes, 'id'));
+
+  // 检查真实标签属性，避开库源码、JSON、样式和注释中的普通文字。
+  const tagMarkup = markup.replace(/<!--[\s\S]*?-->|<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, '');
+  const tags = [...tagMarkup.matchAll(/<[a-z][\w:-]*\b((?:"[^"]*"|'[^']*'|[^'">])*)>/gi)];
+  if (blocks.some((block) => hasEventHandler(block.attributes)) || tags.some((tag) => hasEventHandler(tag[1]))) {
+    issues.push('Report must not contain HTML event handler attributes.');
+  }
+  if (blocks.some((block) => attributeValue(block.attributes, 'src') !== null)) {
+    issues.push('Report must not contain external script sources.');
+  }
 
   for (const id of scriptIds) {
     if (!allowedScriptIds.has(id)) issues.push('Report contains an unapproved script block.');

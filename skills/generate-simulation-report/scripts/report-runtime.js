@@ -1,9 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// 所有构建脚本共享同一份版本和资源定义，避免 CDN 与本地资源版本漂移。
+// 所有构建脚本共享同一份离线库版本和资源路径。
 const PLOTLY_VERSION = '2.35.2';
-const PLOTLY_CDN_URL = `https://cdn.plot.ly/plotly-${PLOTLY_VERSION}.min.js`;
 const PLOTLY_MARKER = '<!-- REPORT_PLOTLY -->';
 const PLOTLY_PATH = path.resolve(__dirname, `../assets/vendor/plotly-${PLOTLY_VERSION}.min.js`);
 
@@ -23,13 +22,6 @@ function assertEnvironment() {
   return plotly;
 }
 
-function parseModeArguments(argv, usage) {
-  if (argv.length !== 4 || argv[0] !== '--mode' || !['cdn', 'offline'].includes(argv[1])) {
-    throw new Error(usage);
-  }
-  return { mode: argv[1], inputPath: argv[2], outputPath: argv[3] };
-}
-
 function countOccurrences(text, value) {
   let count = 0;
   let index = 0;
@@ -42,10 +34,8 @@ function countOccurrences(text, value) {
 
 module.exports = {
   PLOTLY_VERSION,
-  PLOTLY_CDN_URL,
   PLOTLY_MARKER,
   PLOTLY_PATH,
   assertEnvironment,
-  parseModeArguments,
   countOccurrences
 };
