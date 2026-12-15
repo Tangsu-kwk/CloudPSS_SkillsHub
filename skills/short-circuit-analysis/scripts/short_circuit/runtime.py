@@ -10,6 +10,7 @@ import re
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
 from cloudpss import Model, setToken
@@ -65,6 +66,28 @@ def _emit_stage(stage: str) -> None:
     print(f"SCA_STAGE={stage}", flush=True)
 
 
+def configure_endpoint():
+    """Use the host login origin when no explicit SDK endpoint is configured."""
+    api = os.environ.get("CLOUDPSS_API_URL", "").strip()
+    login = os.environ.get("CLOUDPSS_LOGIN_URL", "").strip()
+    if not api and not login:
+        if "CLOUDPSS_LOGIN_TOKEN" in os.environ or "CLOUDPSS_LOGIN_URL" in os.environ:
+            raise ValueError("Missing CloudPSS API or login URL")
+        return
+
+    def origin(address):
+        url = urlsplit(address)
+        if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
+                or url.query or url.fragment or (not api and url.path not in ("", "/"))):
+            raise ValueError("Expected a CloudPSS service URL without credentials or login parameters")
+        return url.scheme, url.hostname, url.port or (443 if url.scheme == "https" else 80)
+
+    target = origin(api or login)
+    if login and api and target != origin(login):
+        raise ValueError("CloudPSS API and login origins differ")
+    os.environ["CLOUDPSS_API_URL"] = (api or login).rstrip("/") + "/"
+
+
 def _configure_cloudpss_auth() -> None:
     """Map host-provided credentials to the variable consumed by cloudpss SDK."""
     token = next(
@@ -81,6 +104,7 @@ def _configure_cloudpss_auth() -> None:
     )
     if token is None:
         raise RuntimeError("CloudPSS authentication is not configured by the host")
+    configure_endpoint()
     setToken(token)
 
 

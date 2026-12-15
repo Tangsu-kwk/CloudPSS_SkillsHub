@@ -26,7 +26,7 @@ description: 供 SimBot 或 PromptToApp 调用，根据 CloudPSS 结果 RID 与�
 ## 必填输入
 
 - `result_rid`：必填。仿真运行结果的 ID，从当前会话上下文中获取；缺失时向用户索取。
-- `token`：必填。执行 CloudPSS 仿真结果导出脚本前，由 Agent 在命令中显式引用 `CLOUDPSS_LOGIN_TOKEN` 和 `CLOUDPSS_TOKEN`，让 SimBot 的 CUSTOM_SECRETS 机制自动注入可用凭据；优先使用 `CLOUDPSS_LOGIN_TOKEN`，为空时使用 `CLOUDPSS_TOKEN`，取得第一个非空值后作为 `--token` 参数传入脚本。脚本不读取环境变量，也不接受默认 Token。若两个候选变量均为空，停止导出并提示用户：“当前运行环境缺少 CloudPSS Token，无法导出仿真结果。”不得要求用户在普通对话中明文发送 Token，不得输出或保存 Token。
+- 远端导出需要宿主凭据。SimBot 仅注入 `CLOUDPSS_LOGIN_URL` 和 `CLOUDPSS_LOGIN_TOKEN` 时，入口自动将服务根地址和凭据映射到 `CLOUDPSS_API_URL` 和 `CLOUDPSS_TOKEN`。已有 SDK 配置优先。登录页路径不能直接作为服务根地址，两个地址来源冲突时停止并核实。禁止打印凭据或将其拼入命令行。
 
 ## 任务规划
 
@@ -48,8 +48,8 @@ description: 供 SimBot 或 PromptToApp 调用，根据 CloudPSS 结果 RID 与�
 
 1. 读取 SimBot 传入的用户上下文，识别分析目标、读者、语言、风格、重点和输出路径。
 2. 从当前会话上下文取得 `result_rid`。任一必填输入缺失时停止执行并按“必填输入”要求向用户索取或提示配置；不得假设 Token 已存在。
-3. 在导出命令中显式引用 `CLOUDPSS_LOGIN_TOKEN` 和 `CLOUDPSS_TOKEN`，优先取 `CLOUDPSS_LOGIN_TOKEN`，为空时取 `CLOUDPSS_TOKEN`，并作为 `--token` 参数传给脚本；若均为空，则停止导出并提示缺少 CloudPSS Token，无法导出仿真结果。
-4. 在当前用户工作区运行 `python <skill目录>/scripts/export-simulation-result.py --result-rid <RID> --token <TOKEN>`，将已发现的 Token 作为启动参数传入。不得把 Token 写入脚本、结果文件、报告、日志或最终回复。保持命令工作目录为当前用户工作区，不得切换到 Skill 目录执行。
+3. 通过宿主环境提供登录配置。凭据缺失时停止远端导出，提示用户在宿主中配置。
+4. 在当前用户工作区运行 `python <skill目录>/scripts/export-simulation-result.py --result-rid <RID>`。保持命令工作目录为当前用户工作区。
 5. 读取 `<当前工作区>/simulation-results/<RID>/manifest.json`，按其中的相对路径读取结果文件。脚本会根据远端结果对象自动识别 `powerflow` 或 `emt`，不要求模型 RID 或仿真类型。导出失败、结果流不可用或结果类型不支持时停止报告生成并说明原因。
 6. 盘点本地文件，分类为主报告、结构化结果、结果表、原始时序、模型/配置和无关文件；阅读 `references/data-sources.md` 建立来源映射。
 7. 提取事实、指标、单位、时间范围、通道和溯源信息。发现时序 CSV 时先读取 `references/waveform-csv-contract.md`，只使用表头、少量样本和统计摘要完成识别。

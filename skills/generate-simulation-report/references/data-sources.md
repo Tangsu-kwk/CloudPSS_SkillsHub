@@ -21,7 +21,7 @@
 - `manifest.json` 是唯一入口，所有数据文件按其中的相对路径定位。
 - 潮流结果输出 `buses.csv` 和 `branches.csv`，作为结果表。
 - 电磁暂态结果按图组输出 `plot_000.csv` 等文件，作为原始时间序列。
-- Token 是必填输入。执行脚本前，Agent 在命令中显式引用 `CLOUDPSS_LOGIN_TOKEN` 和 `CLOUDPSS_TOKEN`，优先取 `CLOUDPSS_LOGIN_TOKEN`，为空时取 `CLOUDPSS_TOKEN`，并作为 `--token` 参数传入；脚本不读取环境变量。
+- SimBot 仅注入 `CLOUDPSS_LOGIN_URL` 和 `CLOUDPSS_LOGIN_TOKEN` 时，入口自动将服务根地址和凭据映射到 `CLOUDPSS_API_URL` 和 `CLOUDPSS_TOKEN`。已有 SDK 配置优先。登录页路径不能直接作为服务根地址，两个地址来源冲突时停止并核实。禁止打印凭据或将其拼入命令行。
 - 两个候选变量均为空时停止导出，并提示“当前运行环境缺少 CloudPSS Token，无法导出仿真结果。”；Token 不得写入索引、CSV、报告或日志。
 - 不要扫描或引用 `manifest.json` 未列出的同目录旧文件。
 

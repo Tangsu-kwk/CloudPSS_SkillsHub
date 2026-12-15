@@ -15,6 +15,7 @@ from collections import defaultdict
 from pathlib import Path
 import sys
 
+from configure_cloudpss import configure_cloudpss
 from sdk_bootstrap import activate
 activate()
 
@@ -216,6 +217,8 @@ def main(argv=None):
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--timeout', type=float, default=120)
     args = parser.parse_args(argv)
+    if not args.offline:
+        configure_cloudpss()
     if args.offline and not args.records:
         parser.error('--offline requires --records')
 

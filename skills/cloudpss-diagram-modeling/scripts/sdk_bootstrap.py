@@ -58,8 +58,12 @@ def doctor(*, check_auth=False, config=None):
     cache = activate()
     from configure_cloudpss import configure_cloudpss
     # Explicit auth check loads only the requested configuration, without printing it.
+    config_error = None
     if check_auth:
-        configure_cloudpss(config)
+        try:
+            configure_cloudpss(config)
+        except ValueError as exc:
+            config_error = str(exc)
     versions = {}
     for name in ('cloudpss', 'mirascript', 'requests', 'py-ubjson', 'websocket-client', 'PyYAML'):
         try:
@@ -67,16 +71,19 @@ def doctor(*, check_auth=False, config=None):
         except importlib.metadata.PackageNotFoundError:
             versions[name] = None
     issues = [name + ' is missing' for name, value in versions.items() if value is None]
-    for name, expected in [('cloudpss', '5.0.7'), ('mirascript', '0.1.103')]:
+    for name, expected in [('cloudpss', '5.0.7'), ('mirascript', '0.1.100'), ('websocket-client', '1.9.2')]:
         if versions[name] is not None and versions[name] != expected:
             issues.append(name + ' version differs from validated ' + expected)
     if sys.version_info < (3, 12):
         issues.append('Python >=3.12 is required')
     auth = bool(os.environ.get('CLOUDPSS_TOKEN', '').strip()) if check_auth else None
+    if config_error:
+        issues.append(config_error)
     if check_auth and not auth:
         issues.append('CLOUDPSS_TOKEN is missing; inject credentials or provide --config')
     return {'status': 'issues' if issues else 'ok', 'python': sys.executable,
             'skill': str(SKILL), 'sdk_runtime': str(cache), 'dependencies': versions,
+            'api_url_configured': bool(os.getenv('CLOUDPSS_API_URL', '').strip()) if check_auth else None,
             'token_configured': auth, 'authentication_verified_online': False,
             'node_available': bool(os.environ.get('AUTOMODELING_NODE') or shutil.which('node')),
             'plot_render_packages': {name: importlib.util.find_spec(name) is not None for name in ('plotly', 'kaleido')},

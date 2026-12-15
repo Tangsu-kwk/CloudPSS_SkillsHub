@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import sys
 
+from configure_cloudpss import configure_cloudpss
 from sdk_bootstrap import activate
 activate()
 
@@ -56,6 +57,7 @@ def main(argv=None):
     parser.add_argument('--add-config', help='Append this extra in-memory parameter scheme first')
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args(argv)
+    configure_cloudpss()
 
     args.out.mkdir(parents=True, exist_ok=True)
     cloud_utils.graphql_request = counting_request

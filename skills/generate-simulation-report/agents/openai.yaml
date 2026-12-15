@@ -1,4 +1,4 @@
 interface:
   display_name: "仿真分析报告生成"
   short_description: "读取仿真结果，使用自带离线 Plotly 库生成 HTML 报告。"
-  default_prompt: "使用 $generate-simulation-report，从会话上下文获取 CloudPSS 结果 RID，在导出命令中显式引用 CLOUDPSS_LOGIN_TOKEN/CLOUDPSS_TOKEN 取得 Token 后传给导出工具，再使用 Skill 自带的 assets/vendor/plotly-2.35.2.min.js，直接构建并检查 HTML 仿真分析报告，不得引用 CDN，并完成浏览器实渲染验收。"
+  default_prompt: "使用 $generate-simulation-report，从会话上下文获取 CloudPSS 结果 RID，由导出工具读取宿主登录环境变量，再使用 Skill 自带的 assets/vendor/plotly-2.35.2.min.js，直接构建并检查 HTML 仿真分析报告，不得引用 CDN，并完成浏览器实渲染验收。"

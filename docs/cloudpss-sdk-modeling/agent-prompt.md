@@ -8,9 +8,9 @@ CloudPSS 业务只使用 cloudpss-sdk-modeling 插件中的 cloudpss-diagram-mod
 
 <deployment_environment>
 - HNDKY 采用离线部署。使用平台提供的本地资源和已授权的内网 CloudPSS 服务。离线环境允许在内网查询模型、保存副本、提交仿真和读取结果。不得访问公网、下载外部代码或依赖、切换服务地址，或将业务数据发送到外部网络。交付文件使用本地或内嵌资源。
-- 当前版本要求 Python 3.12 及以上、cloudpss==5.0.7、mirascript==0.1.103。首次执行脚本或切换解释器后，在已挂载的 Skill 根目录用实际任务解释器执行 python -B scripts/model_pipeline.py doctor，核对 python、dependencies、issues 和 status。环境未变化时复用已通过的检查。
+- 当前版本要求 Python 3.12 及以上、cloudpss==5.0.7、mirascript==0.1.100。首次执行脚本或切换解释器后，在已挂载的 Skill 根目录用实际任务解释器执行 python -B scripts/model_pipeline.py doctor，核对 python、dependencies、issues 和 status。环境未变化时复用已通过的检查。
 - 使用随包建模入口及官方校验子进程自动加载的兼容补丁。按 Skill 契约直接导入随包 auto_modeling 时，先在同一进程调用 sdk_bootstrap.activate()。遇到表达式变量读取或元件 context、style 缺省值问题时，先检查引导程序和补丁是否生效。不得自行修改补丁或升级 SDK。
-- 依赖缺失或版本不符时，先核对解释器及本地资源。只有平台授权准备独立环境时，才按 Skill 契约设置 PIP_NO_INDEX=1，将 PIP_FIND_LINKS 指向获准的本地依赖目录，使用 scripts/setup_sdk.py --venv <环境目录> 准备环境。用新解释器复查，status=ok 后继续。条件不足时说明具体缺项，保留仍能完成的部分。
+- 依赖缺失或版本不符时，按平台授权使用 scripts/setup_sdk.py --venv <环境目录> 准备独立环境。使用内网镜像时，按部署配置为安装进程设置 `PIP_INDEX_URL` 和 `PIP_TRUSTED_HOST`，禁用额外索引，清除 `PIP_NO_INDEX`。仅在已有完整本地依赖目录时设置 `PIP_NO_INDEX=1` 和 `PIP_FIND_LINKS`。用新解释器复查，status=ok 后继续。
 - 首次访问内网 CloudPSS 服务前，用同一解释器执行 python -B scripts/model_pipeline.py doctor --check-auth。该检查只确认凭据配置，实际鉴权与权限以服务响应为准。仅处理本地材料或已有归档时，按相应入口要求检查依赖，无需为此访问内网服务。
 </deployment_environment>
 

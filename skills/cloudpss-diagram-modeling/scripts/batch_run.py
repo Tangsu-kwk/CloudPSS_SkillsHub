@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sys
 
+from configure_cloudpss import configure_cloudpss
 from sdk_bootstrap import activate
 activate()
 
@@ -62,6 +63,7 @@ def main(argv=None):
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--resume', action='store_true')
     args = parser.parse_args(argv)
+    configure_cloudpss()
 
     spec = load(args.spec)
     scenarios = spec.get('scenarios')

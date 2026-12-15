@@ -1,3 +1,4 @@
 cloudpss==5.0.7
+mirascript==0.1.100
 py-ubjson==0.16.1
-websocket-client==1.9.0
+websocket-client==1.9.2

@@ -6,9 +6,9 @@
 
 ### 环境、依赖与鉴权
 
-本分支按客户离线环境固定使用 Python SDK 5.0.7。建模入口和官方校验子进程自动加载 `scripts/cloudpss_compat.py`，补齐表达式变量读取及元件 `context`、`style` 的缺省值。直接使用随包 wheel 时也要先调用 `sdk_bootstrap.activate()`。离线安装前，将 `PIP_NO_INDEX=1` 和 `PIP_FIND_LINKS` 指向的本地依赖包目录配置在安装进程环境中。
+本分支按客户离线环境固定使用 Python SDK 5.0.7。建模入口和官方校验子进程自动加载 `scripts/cloudpss_compat.py`，补齐表达式变量读取及元件 `context`、`style` 的缺省值。直接使用随包 wheel 时也要先调用 `sdk_bootstrap.activate()`。使用内网镜像时，按部署配置为安装进程设置 `PIP_INDEX_URL` 和 `PIP_TRUSTED_HOST`，禁用额外索引，清除 `PIP_NO_INDEX`。仅在已有完整本地依赖目录时设置 `PIP_NO_INDEX=1` 和 `PIP_FIND_LINKS`。
 
-先用实际 Python 解释器执行 `doctor`。已验证 Python 3.12.13、官方 `cloudpss==5.0.7`、自研 `automodeling==0.1.0+sdk507`（导入 `auto_modeling`）与 `mirascript==0.1.103`。官方包提供 Model、鉴权和平台基础调用，自研模块提供 MCP 对应建模、检查、保存与结果能力；不要把 `automodeling` 与其他同名安装混用。
+先用实际 Python 解释器执行 `doctor`。已验证 Python 3.13.9、官方 `cloudpss==5.0.7`、自研 `automodeling==0.1.0+sdk507.1`（导入 `auto_modeling`）与 `mirascript==0.1.100`。官方包提供 Model、鉴权和平台基础调用，自研模块提供 MCP 对应建模、检查、保存与结果能力；不要把 `automodeling` 与其他同名安装混用。
 
 PowerShell 示例（`$skill` 为当前已加载 Skill 的实际目录，`$task` 为调用方工作区下 `outputs/<本次任务名>` 的绝对路径）：
 
@@ -27,7 +27,7 @@ $python = Join-Path $task '.venv/Scripts/python.exe' # Linux/macOS 为 .venv/bin
 & $python -X utf8 -B $pipeline build (Join-Path $task 'plan.json') --materials (Join-Path $task 'materials.json') --definitions (Join-Path $task 'definitions.json') --out (Join-Path $task 'build01')
 ```
 
-`doctor` 默认不读凭据、不联网；`--check-auth` 仅检查配置是否存在，不验证令牌在线有效性。在线调用前由环境提供 `CLOUDPSS_TOKEN`、`CLOUDPSS_API_URL`；可用 `--config` 或 `AUTOMODELING_CONFIG` 指向用户自己的 YAML（`cloudpss_settings.token/api_url`），环境变量优先，相对配置路径按调用工作目录解释。不打印或复制令牌到输出。缺配置时给出具体缺项，离线材料解析和构建仍可推进。
+`doctor` 默认不读凭据、不联网；`--check-auth` 仅检查配置是否存在，不验证令牌在线有效性。SimBot 仅注入 `CLOUDPSS_LOGIN_URL` 和 `CLOUDPSS_LOGIN_TOKEN` 时，入口自动将服务根地址和凭据映射到 `CLOUDPSS_API_URL` 和 `CLOUDPSS_TOKEN`。已有 SDK 配置优先。登录页路径不能直接作为服务根地址，两个地址来源冲突时停止并核实。禁止打印凭据或将其拼入命令行。也可用 `--config` 或 `AUTOMODELING_CONFIG` 指向用户自己的 YAML（`cloudpss_settings.token/api_url`），环境变量优先，相对配置路径按调用工作目录解释。不打印或复制令牌到输出。缺配置时给出具体缺项，离线材料解析和构建仍可推进。
 
 `setup_sdk.py` 只在指定虚拟环境安装 wheel 及依赖；可加 `--plots` 安装图像渲染依赖。数值结果不依赖浏览器图像引擎；Kaleido 图片需要本机 Chrome/Chromium。旧项目迁移和自定义图形需要 Node.js >=18；`AUTOMODELING_NODE` 可指定路径。第三方依赖和可执行文件没有内置到 wheel，不能声称整包离线安装无依赖。
 

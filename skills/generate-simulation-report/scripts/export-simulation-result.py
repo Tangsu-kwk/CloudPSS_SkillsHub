@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 import argparse
+import os
 import csv
 import json
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import cloudpss
 from cloudpss.job.job import Job
@@ -109,11 +111,34 @@ def export_emt(result, output: Path, result_rid: str) -> dict:
     }
 
 
+def configure_endpoint():
+    """Use the host login origin when no explicit SDK endpoint is configured."""
+    api = os.environ.get("CLOUDPSS_API_URL", "").strip()
+    login = os.environ.get("CLOUDPSS_LOGIN_URL", "").strip()
+    if not api and not login:
+        if "CLOUDPSS_LOGIN_TOKEN" in os.environ or "CLOUDPSS_LOGIN_URL" in os.environ:
+            raise ValueError("Missing CloudPSS API or login URL")
+        return
+
+    def origin(address):
+        url = urlsplit(address)
+        if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
+                or url.query or url.fragment or (not api and url.path not in ("", "/"))):
+            raise ValueError("Expected a CloudPSS service URL without credentials or login parameters")
+        return url.scheme, url.hostname, url.port or (443 if url.scheme == "https" else 80)
+
+    target = origin(api or login)
+    if login and api and target != origin(login):
+        raise ValueError("CloudPSS API and login origins differ")
+    os.environ["CLOUDPSS_API_URL"] = (api or login).rstrip("/") + "/"
+
+
 def export_result(result_rid: str, token: str, workspace: Path) -> dict:
     """拉取指定 CloudPSS 结果，按结果类型导出文件并写入 manifest。"""
     output = output_directory(workspace, result_rid)
     output.mkdir(parents=True, exist_ok=True)
 
+    configure_endpoint()
     cloudpss.setToken(token)
     job = Job.fetch(result_rid)
     result = job.result
@@ -141,11 +166,16 @@ def export_result(result_rid: str, token: str, workspace: Path) -> dict:
 
 
 def parse_args() -> argparse.Namespace:
-    """解析命令行参数；token 只作为入参使用，不在帮助文本中展示。"""
+    """优先使用显式参数，缺省时读取宿主环境。"""
     parser = argparse.ArgumentParser(description="导出 CloudPSS 仿真结果到当前工作区")
     parser.add_argument("--result-rid", required=True, help="CloudPSS 仿真结果 RID")
-    parser.add_argument("--token", required=True, help=argparse.SUPPRESS)
-    return parser.parse_args()
+    parser.add_argument("--token", help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    args.token = ((args.token or "").strip() or os.getenv("CLOUDPSS_TOKEN", "").strip()
+                  or os.getenv("CLOUDPSS_LOGIN_TOKEN", "").strip())
+    if not args.token:
+        parser.error("CloudPSS authentication missing: configure host credentials or --token")
+    return args
 
 
 def main() -> int:

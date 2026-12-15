@@ -17,8 +17,9 @@ description: CloudPSS 通用建模。根据电路图和参数表新建 CloudPSS 
 
 ## 运行环境
 
-- 首次执行脚本或切换解释器后，用实际运行任务的 Python 在 Skill 根目录执行 `python -B scripts/model_pipeline.py doctor`。本分支要求 Python 3.12+、`cloudpss==5.0.7` 和 `mirascript==0.1.103`。以检查结果中的 `python`、`dependencies` 和 `issues` 核对环境。
-- 若依赖缺失或版本不符，按[环境、依赖与鉴权](references/sdk-workflow.md#环境依赖与鉴权)准备独立环境。离线部署时设置 `PIP_NO_INDEX=1`，将 `PIP_FIND_LINKS` 指向本地依赖包目录，再运行 `scripts/setup_sdk.py --venv <环境目录>`。用新环境的解释器复查，确认 `status=ok` 后继续。
+- 首次执行脚本或切换解释器后，用实际运行任务的 Python 在 Skill 根目录执行 `python -B scripts/model_pipeline.py doctor`。本分支要求 Python 3.12+、`cloudpss==5.0.7` 和 `mirascript==0.1.100`。以检查结果中的 `python`、`dependencies` 和 `issues` 核对环境。
+- 若依赖缺失或版本不符，按[环境、依赖与鉴权](references/sdk-workflow.md#环境依赖与鉴权)准备独立环境。使用内网镜像时，按部署配置为安装进程设置 `PIP_INDEX_URL` 和 `PIP_TRUSTED_HOST`，禁用额外索引，清除 `PIP_NO_INDEX`。仅在已有完整本地依赖目录时设置 `PIP_NO_INDEX=1` 和 `PIP_FIND_LINKS`。执行 `python scripts/setup_sdk.py --venv <环境目录>`，再用新解释器复查。
+- SimBot 仅注入 `CLOUDPSS_LOGIN_URL` 和 `CLOUDPSS_LOGIN_TOKEN` 时，入口自动将服务根地址和凭据映射到 `CLOUDPSS_API_URL` 和 `CLOUDPSS_TOKEN`。已有 SDK 配置优先。登录页路径不能直接作为服务根地址，两个地址来源冲突时停止并核实。禁止打印凭据或将其拼入命令行。
 - 使用随包脚本。建模入口和官方校验子进程会自动加载 `scripts/cloudpss_compat.py`，补齐 5.0.7 的表达式变量读取和元件 `context`、`style` 空值处理。直接导入随包 `auto_modeling` 前，先在同一进程调用 `sdk_bootstrap.activate()`。
 - 首次访问云端前，使用同一解释器执行 `python -B scripts/model_pipeline.py doctor --check-auth`，检查宿主提供的凭据是否已配置。服务端鉴权结果以实际请求为准。
 

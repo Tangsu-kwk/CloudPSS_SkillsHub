@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -100,10 +101,17 @@ class ExportSimulationResultTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             self.export(UnsupportedResult())
 
+    def test_cli_uses_login_environment(self):
+        env = {"CLOUDPSS_LOGIN_URL": "http://localhost:8080", "CLOUDPSS_LOGIN_TOKEN": "fake"}
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", ["export", "--result-rid", "result-123"]):
+            self.assertEqual(MODULE.parse_args().token, "fake")
+            MODULE.configure_endpoint()
+            self.assertEqual(os.environ["CLOUDPSS_API_URL"], "http://localhost:8080/")
+
     def test_cli_requires_token_argument(self):
         result = subprocess.run(
             [
-                "python",
+                sys.executable,
                 str(SCRIPT),
                 "--result-rid",
                 "result-123",

@@ -18,10 +18,10 @@ def main():
     if not target.exists():
         venv.EnvBuilder(with_pip=True).create(target)
     python = target / ('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
-    from sdk_bootstrap import verify_wheel
+    from sdk_bootstrap import SKILL, verify_wheel
     bundled_wheel, _ = verify_wheel()
     wheel = str(bundled_wheel) + ('[job-plots]' if args.plots else '')
-    result = subprocess.run([str(python), '-m', 'pip', 'install', wheel], check=False)
+    result = subprocess.run([str(python), '-m', 'pip', 'install', wheel, '-r', str(SKILL / 'requirements.txt')], check=False)
     if result.returncode:
         return result.returncode
     print(json.dumps({'status': 'installed', 'python': str(python), 'plots': args.plots}))
