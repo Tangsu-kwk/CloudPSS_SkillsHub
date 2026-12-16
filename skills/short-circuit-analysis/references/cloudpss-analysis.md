@@ -1,6 +1,6 @@
 # CloudPSS 短路分析入口
 
-用 Skill 的实际路径运行 `scripts/analyze.py`。执行环境需具备 `requirements.txt` 中的 CloudPSS SDK。读取云端与提交使用宿主提供的凭据。入口接受 `CLOUDPSS_TOKEN`、`CLOUDPSS_LOGIN_TOKEN` 或 `SIMSTUDIO_TOKEN`。本地交接检查只读文件。SimBot 仅注入 `CLOUDPSS_LOGIN_URL` 和 `CLOUDPSS_LOGIN_TOKEN` 时，入口自动将服务根地址和凭据映射到 `CLOUDPSS_API_URL` 和 `CLOUDPSS_TOKEN`。已有 SDK 配置优先。登录页路径不能直接作为服务根地址，两个地址来源冲突时停止并核实。禁止打印凭据或将其拼入命令行。
+用 Skill 的实际路径运行 `scripts/analyze.py`。复用沙箱解释器。SimBot 当前登录地址和凭据成对优先，独立环境支持 CLOUDPSS_TOKEN 或 SIMSTUDIO_TOKEN。禁止输出凭据。
 
 ## 查活动故障或核对工作副本
 

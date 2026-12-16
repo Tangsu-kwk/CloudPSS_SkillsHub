@@ -6,9 +6,7 @@
 
 ### 环境、依赖与鉴权
 
-本分支按客户离线环境固定使用 Python SDK 5.0.7。建模入口和官方校验子进程自动加载 `scripts/cloudpss_compat.py`，补齐表达式变量读取及元件 `context`、`style` 的缺省值。直接使用随包 wheel 时也要先调用 `sdk_bootstrap.activate()`。使用内网镜像时，按部署配置为安装进程设置 `PIP_INDEX_URL` 和 `PIP_TRUSTED_HOST`，禁用额外索引，清除 `PIP_NO_INDEX`。仅在已有完整本地依赖目录时设置 `PIP_NO_INDEX=1` 和 `PIP_FIND_LINKS`。
-
-先用实际 Python 解释器执行 `doctor`。已验证 Python 3.13.9、官方 `cloudpss==5.0.7`、自研 `automodeling==0.1.0+sdk507.1`（导入 `auto_modeling`）与 `mirascript==0.1.100`。官方包提供 Model、鉴权和平台基础调用，自研模块提供 MCP 对应建模、检查、保存与结果能力；不要把 `automodeling` 与其他同名安装混用。
+直接运行任务入口。业务脚本自动加载兼容处理，SimBot 的当前登录地址和凭据成对生效。独立运行可用环境变量或显式 YAML。遇到实际错误后读[运行异常](runtime-troubleshooting.md)。
 
 PowerShell 示例（`$skill` 为当前已加载 Skill 的实际目录，`$task` 为调用方工作区下 `outputs/<本次任务名>` 的绝对路径）：
 
@@ -17,19 +15,10 @@ $python = 'python' # 换成选定解释器
 $skill = (Resolve-Path 'skills/cloudpss-diagram-modeling').Path # 搬迁后改为该 Skill 的实际位置
 $task = Join-Path (Get-Location) 'outputs/my_task'
 $pipeline = Join-Path $skill 'scripts/model_pipeline.py'
-& $python -X utf8 -B $pipeline doctor
-# 依赖缺失或版本不匹配时，在任务目录建立独立环境；需可用包源。
-& $python -X utf8 -B (Join-Path $skill 'scripts/setup_sdk.py') --venv (Join-Path $task '.venv')
-$python = Join-Path $task '.venv/Scripts/python.exe' # Linux/macOS 为 .venv/bin/python
-& $python -X utf8 -B $pipeline doctor --check-auth
 & $python -X utf8 -B $pipeline import-table '输入.xlsx' --out (Join-Path $task 'materials.json')
 & $python -X utf8 -B $pipeline fetch-definitions (Join-Path $task 'materials.json') --cache (Join-Path $task 'definitions.json')
 & $python -X utf8 -B $pipeline build (Join-Path $task 'plan.json') --materials (Join-Path $task 'materials.json') --definitions (Join-Path $task 'definitions.json') --out (Join-Path $task 'build01')
 ```
-
-`doctor` 默认不读凭据、不联网；`--check-auth` 仅检查配置是否存在，不验证令牌在线有效性。SimBot 仅注入 `CLOUDPSS_LOGIN_URL` 和 `CLOUDPSS_LOGIN_TOKEN` 时，入口自动将服务根地址和凭据映射到 `CLOUDPSS_API_URL` 和 `CLOUDPSS_TOKEN`。已有 SDK 配置优先。登录页路径不能直接作为服务根地址，两个地址来源冲突时停止并核实。禁止打印凭据或将其拼入命令行。也可用 `--config` 或 `AUTOMODELING_CONFIG` 指向用户自己的 YAML（`cloudpss_settings.token/api_url`），环境变量优先，相对配置路径按调用工作目录解释。不打印或复制令牌到输出。缺配置时给出具体缺项，离线材料解析和构建仍可推进。
-
-`setup_sdk.py` 只在指定虚拟环境安装 wheel 及依赖；可加 `--plots` 安装图像渲染依赖。数值结果不依赖浏览器图像引擎；Kaleido 图片需要本机 Chrome/Chromium。旧项目迁移和自定义图形需要 Node.js >=18；`AUTOMODELING_NODE` 可指定路径。第三方依赖和可执行文件没有内置到 wheel，不能声称整包离线安装无依赖。
 
 保存、检查、计算与结果收集使用 `scripts/project_task.py`，详见本节后文。需要其他精细操作时按 [SDK 签名索引](sdk-api.md) 导入，不重新编写整套生命周期脚本；遇到明确缺项才补通用能力。
 
@@ -171,7 +160,7 @@ from auto_modeling.diagram_edit import add_diagram_component, add_dynamic_diagra
 
 ## 项目级检查与报错闭环
 
-`project_task.py check` 在原项目检查报告附上 `official_check`。CloudPSS 5.0.7 的 `Checker` 使用独立进程，按实际选定方案检查表达式和连接。明确错误或检查失败会阻止保存或新提交。`partial` 表示有未完成的检查，包括条件求值失败或官方检查器不认识定义中的端口连接类型。保留未完成阶段的诊断，结合随包检查核对受影响端口。检查输入中的缺省启用条件按启用处理，报告列出对应定义和端口。
+`project_task.py check` 在原项目检查报告附上 `official_check`。当前 SDK 的 `Checker` 使用独立进程，按实际选定方案检查表达式和连接。明确错误或检查失败会阻止保存或新提交。`partial` 表示有未完成的检查，包括条件求值失败或官方检查器不认识定义中的端口连接类型。保留未完成阶段的诊断，结合随包检查核对受影响端口。检查输入中的缺省启用条件按启用处理，报告列出对应定义和端口。
 
 网页 Ctrl+M 是项目级模型检查的操作入口；独立工作流使用以下 SDK 路径，不自动操作浏览器。先完成 SDK 鉴权配置，再执行：
 

@@ -12,9 +12,8 @@ import json
 from pathlib import Path
 import sys
 
-from configure_cloudpss import configure_cloudpss
-from sdk_bootstrap import activate
-activate()
+from configure_cloudpss import configure_cloudpss, current_endpoint
+from workspace import atomic_write
 
 import cloudpss.utils as cloud_utils
 from auto_modeling.configs import add_config, list_configs
@@ -60,6 +59,9 @@ def main(argv=None):
     configure_cloudpss()
 
     args.out.mkdir(parents=True, exist_ok=True)
+    receipt_path = args.out / 'receipt.json'
+    if receipt_path.exists():
+        raise ValueError('Existing receipt: inspect job_id and outcome before using a new output directory')
     cloud_utils.graphql_request = counting_request
 
     model = open_project(args.rid) if args.rid else model_from_document(json.loads(args.document.read_bytes()))
@@ -70,6 +72,7 @@ def main(argv=None):
     config_item, config_refusal = resolve(configs, args.config, '参数方案')
     job_item, job_refusal = resolve(jobs, args.job, '计算方案')
     receipt = {
+        'endpoint': current_endpoint(),
         'user_selection': {'config': args.config, 'job': args.job},
         'available': {'configs': configs, 'jobs': jobs},
     }
@@ -79,8 +82,8 @@ def main(argv=None):
             'refusals': [item for item in (config_refusal, job_refusal) if item],
             'mutations_sent': list(MUTATIONS),
         })
-        (args.out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False,
-                                                          indent=2) + '\n', encoding='utf-8')
+        with receipt_path.open('x', encoding='utf-8') as stream:
+            json.dump(receipt, stream, ensure_ascii=False)
         print(json.dumps(receipt, ensure_ascii=False))
         return 2
 
@@ -97,8 +100,8 @@ def main(argv=None):
                         'error': {'type': type(exc).__name__, 'message': str(exc)[:400],
                                   'problems': getattr(exc, 'problems', None)},
                         'mutations_sent': list(MUTATIONS)})
-        (args.out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False,
-                                                          indent=2) + '\n', encoding='utf-8')
+        with receipt_path.open('x', encoding='utf-8') as stream:
+            json.dump(receipt, stream, ensure_ascii=False)
         print(json.dumps(receipt, ensure_ascii=False))
         return 2
 
@@ -107,8 +110,12 @@ def main(argv=None):
     receipt['submitted_params'] = {k: submitted_args[k] for k in
                                   ('Method', 'ShowRunLog', 'MaxIteration') if k in submitted_args}
     receipt['local_display'] = plan.get('local_display')
+    with receipt_path.open('x', encoding='utf-8') as stream:
+        json.dump({**receipt, 'status': 'submitting'}, stream)
     try:
         job_id = submit_job_plan(plan, start_receiver=False)
+        receipt.update(status='submitted', job_id=job_id)
+        atomic_write(receipt_path, receipt)
         info = fetch_job_info(job_id) or {}
         receipt.update({
             'status': 'submitted',
@@ -121,9 +128,11 @@ def main(argv=None):
         receipt.update({'status': 'unknown', 'stage': exc.stage, 'outcome': exc.outcome,
                         'revision_hash': exc.revision_hash, 'job_id': exc.job_id,
                         'error': {'type': 'JobSubmissionError', 'message': str(exc)[:400]}})
+    except Exception as exc:
+        receipt.update(status='submitted_info_unavailable' if receipt.get('job_id') else 'unknown',
+                       error={'type': type(exc).__name__})
     receipt['mutations_sent'] = list(MUTATIONS)
-    (args.out / 'receipt.json').write_text(json.dumps(receipt, ensure_ascii=False,
-                                                      indent=2) + '\n', encoding='utf-8')
+    atomic_write(receipt_path, receipt)
     print(json.dumps(receipt, ensure_ascii=False))
     return 0 if receipt.get('status') == 'submitted' else 2
 

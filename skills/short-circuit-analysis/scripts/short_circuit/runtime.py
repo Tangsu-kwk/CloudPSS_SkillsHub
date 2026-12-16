@@ -67,29 +67,32 @@ def _emit_stage(stage: str) -> None:
 
 
 def configure_endpoint():
-    """Use the host login origin when no explicit SDK endpoint is configured."""
-    api = os.environ.get("CLOUDPSS_API_URL", "").strip()
-    login = os.environ.get("CLOUDPSS_LOGIN_URL", "").strip()
-    if not api and not login:
-        if "CLOUDPSS_LOGIN_TOKEN" in os.environ or "CLOUDPSS_LOGIN_URL" in os.environ:
-            raise ValueError("Missing CloudPSS API or login URL")
-        return
+    """A SimBot login is one indivisible binding, including on site switches."""
+    hosted = "CLOUDPSS_LOGIN_URL" in os.environ or "CLOUDPSS_LOGIN_TOKEN" in os.environ
+    address = os.getenv("CLOUDPSS_LOGIN_URL" if hosted else "CLOUDPSS_API_URL", "").strip()
+    if hosted:
+        token = os.getenv("CLOUDPSS_LOGIN_TOKEN", "").strip()
+        if not address or not token:
+            raise ValueError("Incomplete SimBot login: both login URL and token are required")
+    elif not address:
+        return False
 
-    def origin(address):
-        url = urlsplit(address)
-        if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
-                or url.query or url.fragment or (not api and url.path not in ("", "/"))):
-            raise ValueError("Expected a CloudPSS service URL without credentials or login parameters")
-        return url.scheme, url.hostname, url.port or (443 if url.scheme == "https" else 80)
-
-    target = origin(api or login)
-    if login and api and target != origin(login):
-        raise ValueError("CloudPSS API and login origins differ")
-    os.environ["CLOUDPSS_API_URL"] = (api or login).rstrip("/") + "/"
+    url = urlsplit(address)
+    if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
+            or url.query or url.fragment or (hosted and url.path not in ("", "/"))
+            or any(c.isspace() or c == chr(92) for c in address)):
+        raise ValueError("Expected a CloudPSS service root without credentials or login parameters")
+    if url.port == 0:
+        raise ValueError("Invalid CloudPSS service port")
+    os.environ["CLOUDPSS_API_URL"] = address.rstrip("/") + "/"
+    if hosted:
+        os.environ["CLOUDPSS_TOKEN"] = token
+    return hosted
 
 
 def _configure_cloudpss_auth() -> None:
     """Map host-provided credentials to the variable consumed by cloudpss SDK."""
+    configure_endpoint()
     token = next(
         (
             value.strip()
@@ -104,7 +107,6 @@ def _configure_cloudpss_auth() -> None:
     )
     if token is None:
         raise RuntimeError("CloudPSS authentication is not configured by the host")
-    configure_endpoint()
     setToken(token)
 
 
@@ -127,7 +129,10 @@ def load_prepared_workspace(handoff: str | Path):
     raw = model_path.read_bytes()
     if hashlib.sha256(raw).hexdigest() != record["sha256"]:
         raise ValueError("Workspace document no longer matches the export digest")
-    doc = json.loads(raw)
+    return validate_binding(json.loads(raw), record)
+
+
+def validate_binding(doc, record):
     if doc.get("rid") != record["source_rid"] or doc["revision"].get("hash") != record["baseline_revision"]:
         raise ValueError("Workspace source identity no longer matches")
     binding = record["binding"]
@@ -153,7 +158,6 @@ def load_prepared_workspace(handoff: str | Path):
             or _number(recorder["args"].get("Dim")) != binding["dimension"]
             or registrations != [binding["output_row"]]):
         raise ValueError("Workspace current signal, recorder or EMT output registration differs")
-    record["model_document"] = str(model_path)
     return Model(doc), record
 
 
@@ -909,13 +913,28 @@ def _active_fault_window(
     return None
 
 
+def _read_channel(result, plot_index, name):
+    data = result.getPlotChannelData(plot_index, name)
+    if not data:
+        return data
+    if data.get("name", name) != name:
+        raise ValueError(f"Returned waveform differs from requested channel {name}")
+    times = data.get("x", [])
+    values = data.get("y", [])
+    if any(not math.isfinite(float(v)) for axis in (times, values) for v in axis):
+        raise ValueError(f"Non-finite waveform samples for {name}")
+    if any(float(b) <= float(a) for a, b in zip(times, times[1:])):
+        raise ValueError(f"Invalid time axis for {name}")
+    return data
+
+
 def _collect_all_waveform_traces(result) -> list[dict[str, Any]]:
     """Read every raw channel returned by CloudPSS without applying analysis scaling."""
     traces: list[dict[str, Any]] = []
     for plot_index, plot in enumerate(result.getPlots()):
         plot_name = _plot_name(plot, plot_index)
         for channel_name in result.getPlotChannelNames(plot_index):
-            data = result.getPlotChannelData(plot_index, channel_name)
+            data = _read_channel(result, plot_index, channel_name)
             if not data:
                 continue
             x_values = [float(value) for value in data.get("x", [])]
@@ -1462,6 +1481,7 @@ def analyze_model_from_source(
     timeout: int = 300,
     fetch_timeout: float = DEFAULT_MODEL_FETCH_TIMEOUT,
     workspace_handoff: str | Path | None = None,
+    memory_handoff: tuple | None = None,
     job_index: int | None = None,
     config_index: int | None = None,
 ) -> dict[str, Any]:
@@ -1476,12 +1496,23 @@ def analyze_model_from_source(
     simulation_completed = False
     try:
         prepared = None
-        if workspace_handoff is not None:
+        if memory_handoff is not None and workspace_handoff is not None:
+            raise ValueError("Select only one handoff")
+        if workspace_handoff is not None or memory_handoff is not None:
             if job_index is not None or config_index is not None:
                 raise ValueError("A handoff already specifies the EMT and parameter schemes")
-            model, prepared = load_prepared_workspace(workspace_handoff)
-            if Path(source).resolve() != Path(prepared["model_document"]).resolve():
-                raise ValueError("Analysis source must be the document named in the handoff")
+            if memory_handoff is not None:
+                candidate, record = memory_handoff
+                doc = copy.deepcopy(candidate.toJSON())
+                encoded = json.dumps(doc, sort_keys=True, separators=(",", ":"), allow_nan=False)
+                if (source != record["source_rid"] or not record.get("endpoint")
+                        or hashlib.sha256(encoded.encode()).hexdigest() != record["digest"]):
+                    raise ValueError("In-memory handoff identity or content changed")
+                model, prepared = validate_binding(doc, record)
+            else:
+                model, prepared = load_prepared_workspace(workspace_handoff)
+                if Path(source).resolve() != Path(prepared["model_document"]).resolve():
+                    raise ValueError("Analysis source must be the document named in the handoff")
             binding = prepared["binding"]
             config = copy.deepcopy(config or {})
             analysis = config.setdefault("analysis", {})
@@ -1491,6 +1522,9 @@ def analyze_model_from_source(
             if config.get("channels", {}).get("equivalent_pairs"):
                 raise ValueError("The prepared workspace uses the recorded fault current")
         _configure_cloudpss_auth()
+        endpoint = os.getenv("CLOUDPSS_API_URL", "https://cloudpss.net/").rstrip("/")
+        if prepared and prepared.get("endpoint") and prepared["endpoint"] != endpoint:
+            raise ValueError("Handoff belongs to a different CloudPSS site")
         if prepared is None:
             model = load_model_from_source(source, fetch_timeout=fetch_timeout)
         _emit_stage(stage)
@@ -1541,13 +1575,19 @@ def analyze_model_from_source(
         _emit_stage(stage)
         stage = "emt_analysis"
         receipt = target_dir / "submission.json"
+        if memory_handoff is not None:
+            # Both resume context and model_parameters.json use this projection.
+            snapshot = {key: snapshot[key] for key in (
+                "model", "selected_job_index", "selected_config_index", "voltage_resolution",
+                "target_fault", "component_count", "declared_current_sources", "provenance"
+            ) if key in snapshot}
         saved_context = {
             "schema": 1, "resolved_config": resolved_config, "snapshot": snapshot,
             "model_rid": getattr(model, "rid", "") or source, "model_name": getattr(model, "name", ""),
         }
         context_payload = json.dumps(saved_context, ensure_ascii=False, allow_nan=False).encode("utf-8")
         context_path = target_dir / "analysis-context.json"
-        progress = {"status": "submission_started", "source": source, "selection": selected,
+        progress = {"status": "submission_started", "endpoint": endpoint, "source": source, "selection": selected,
                     "analysis_context_sha256": hashlib.sha256(context_payload).hexdigest()}
         if prepared:
             progress["workspace"] = prepared
@@ -1745,11 +1785,14 @@ def _optional_float(value: Any) -> float | None:
 
 
 def _find_trace(result, channel_name: str) -> tuple[int, str, dict[str, list[float]]]:
-    for plot_index, plot in enumerate(result.getPlots()):
+    plots = list(result.getPlots())
+    if sum(list(result.getPlotChannelNames(i)).count(channel_name) for i in range(len(plots))) > 1:
+        raise ValueError(f"Ambiguous waveform: {channel_name}")
+    for plot_index, plot in enumerate(plots):
         channel_names = list(result.getPlotChannelNames(plot_index))
         if channel_name not in channel_names:
             continue
-        data = result.getPlotChannelData(plot_index, channel_name)
+        data = _read_channel(result, plot_index, channel_name)
         if not data:
             continue
         x_values = [float(value) for value in data.get("x", [])]
@@ -1841,7 +1884,7 @@ def _auto_select_current_traces(
                 related_tokens=related_tokens or [],
             ):
                 continue
-            data = result.getPlotChannelData(plot_index, channel_name)
+            data = _read_channel(result, plot_index, channel_name)
             if not data:
                 continue
             x_values = [float(value) for value in data.get("x", [])]
@@ -1899,7 +1942,7 @@ def _select_declared_current_traces(
                 index = int(suffix[1:]) if suffix else None
                 if index in candidates:
                     raise ValueError(f"Duplicate EMT current channel {channel_text!r}")
-                data = result.getPlotChannelData(plot_index, channel_text)
+                data = _read_channel(result, plot_index, channel_text)
                 if not data:
                     raise ValueError(f"Missing waveform data for EMT current channel {channel_text!r}")
                 x_values = [float(value) for value in data.get("x", [])]

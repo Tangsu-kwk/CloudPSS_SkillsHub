@@ -2,9 +2,7 @@
 
 以 Skill 的实际绝对路径定位 `scripts/workspace.py`。在会话可持续访问的任务目录中选一个专用工作区，所有步骤沿用同一路径。逐条命令可使用新的 Python 进程。
 
-使用 Python 3.12+。用 [运行环境](sdk-workflow.md#环境依赖与鉴权) 中的 `setup_sdk.py` 准备建模虚拟环境，已验证版本见 `assets/sdk/requirements-tested.txt`。短路分析入口使用该 Skill 自己声明的依赖环境，通过导出的 JSON 文件交接。云端读取使用执行环境提供的认证，或将 `--config-file` 放在工作区参数后、子命令前。凭据保留在运行环境内。
-
-认证优先使用 `CLOUDPSS_TOKEN`，其次为显式配置中的 Token，再依次读取宿主变量 `CLOUDPSS_LOGIN_TOKEN`、`SIMSTUDIO_TOKEN`。
+本入口会写入完整文档和预览。禁止生成本地模型时改用[内存会话](controlled-session.md)。直接使用现有 Python。SimBot 的登录变量成对优先，独立运行可将 `--config-file` 放在工作区参数后、子命令前。
 
 以下 `<workspace>` 是会话工作区，`<cli>` 是 `scripts/workspace.py`。执行结果是 JSON。
 

@@ -11,6 +11,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--venv', type=Path, required=True, help='Task-owned environment path')
     parser.add_argument('--plots', action='store_true', help='Include optional Plotly/Kaleido image rendering')
+    parser.add_argument('--compatible-versions', action='store_true',
+                        help='Let pip resolve the compatible SDK range instead of selecting the site baseline')
     args = parser.parse_args()
     target = args.venv.resolve()
     if target.exists() and not (target / 'pyvenv.cfg').is_file():
@@ -21,7 +23,10 @@ def main():
     from sdk_bootstrap import SKILL, verify_wheel
     bundled_wheel, _ = verify_wheel()
     wheel = str(bundled_wheel) + ('[job-plots]' if args.plots else '')
-    result = subprocess.run([str(python), '-m', 'pip', 'install', wheel, '-r', str(SKILL / 'requirements.txt')], check=False)
+    command = [str(python), '-m', 'pip', 'install', wheel, '-r', str(SKILL / 'requirements.txt')]
+    if not args.compatible_versions:
+        command.extend(['cloudpss==5.0.7', 'mirascript==0.1.100'])
+    result = subprocess.run(command, check=False)
     if result.returncode:
         return result.returncode
     print(json.dumps({'status': 'installed', 'python': str(python), 'plots': args.plots}))

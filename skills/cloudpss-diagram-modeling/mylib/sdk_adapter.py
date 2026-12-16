@@ -25,6 +25,10 @@ def validate_rid(rid):
 
 class SDKAdapter:
     def configure(self, token=None, api_url=None):
+        if "CLOUDPSS_LOGIN_URL" in os.environ or "CLOUDPSS_LOGIN_TOKEN" in os.environ:
+            from scripts.configure_cloudpss import configure_endpoint
+            configure_endpoint()
+            return
         import cloudpss
         if api_url:
             os.environ["CLOUDPSS_API_URL"] = api_url

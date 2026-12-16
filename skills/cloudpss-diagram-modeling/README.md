@@ -1,5 +1,7 @@
 # CloudPSS 通用建模 Skill
 
+普通及离线 SimBot 共享同一 Skill。直接使用已部署解释器。排查启动、控制信号和波形异常见[工程排查](references/model-diagnosis.md)。受限任务和跨轮恢复见[内存会话](references/controlled-session.md)。
+
 `cloudpss-diagram-modeling` 支持从提供的电路图纸和参数信息新建 CloudPSS 模型算例，也能使用现有项目 RID 或本地模型 JSON 继续工作。
 
 它可以独立用于创建模型、模型查询编辑、潮流和仿真。

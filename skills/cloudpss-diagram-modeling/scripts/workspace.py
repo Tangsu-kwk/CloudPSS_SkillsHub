@@ -14,7 +14,8 @@ import tempfile
 from uuid import uuid4
 
 from sdk_bootstrap import activate
-from configure_cloudpss import configure_cloudpss
+from configure_cloudpss import configure_cloudpss, current_endpoint
+from model_diff import check_allowed, fingerprint, readback_report
 
 activate()
 from auto_modeling.component_args import get_diagram_components, update_diagram_components_args
@@ -89,6 +90,8 @@ def open_workspace(root, *, source=None, document=None):
         model = open_project(source) if source else model_from_document(read(document))
         snapshot = model.toJSON()
         result = {
+            "endpoint": current_endpoint() if source else None,
+            "baseline_digest": fingerprint(snapshot),
             "source_rid": source or snapshot.get("rid"),
             "baseline_revision": snapshot["revision"].get("hash"),
             "version": uuid4().hex,
@@ -344,6 +347,18 @@ def delete_component(model, cid):
     return {"component": cell, "removed": removed}
 
 
+def map_port(ports, expected):
+    """Use semantic evidence from the source, never an inferred ID prefix."""
+    if not isinstance(expected, dict) or not expected.get("name") or not expected.get("connection"):
+        raise ValueError("Port mapping requires a functional name and connection direction")
+    if set(expected) - {"name", "connection", "data", "dim", "key"}:
+        raise ValueError("Unknown port matching constraint")
+    matches = [pin for pin in ports if all(pin.get(k) == v for k, v in expected.items())]
+    if len(matches) != 1:
+        raise ValueError(f"Expected a unique target pin, found {len(matches)}")
+    return matches[0]["key"]
+
+
 def connect(model, request, resolve):
     source, target = request["source"], request["target"]
     definitions = {}
@@ -353,6 +368,14 @@ def connect(model, request, resolve):
             definitions[rid] = resolve(rid)
         return definitions[rid]
 
+    source, target = deepcopy(source), deepcopy(target)
+    for terminal in (source, target):
+        if "match" in terminal:
+            if "port" in terminal:
+                raise ValueError("Choose a port key or a semantic match")
+            cell = get_diagram_components(model, [terminal["cell"]])[0]
+            pins = instance_pin_definitions(model, cell, cached_definition(cell["definition"]))
+            terminal["port"] = map_port(pins, terminal.pop("match"))
     existing = find_diagram_edges(model, terminals=[source])
     endpoints = {(source["cell"], source["port"]), (target["cell"], target["port"])}
     for edge in existing:
@@ -375,37 +398,48 @@ def save_request(state, request):
     return {"new_rid": rid, **params}
 
 
+def edit_candidate(model, state, request, resolve, resolve_job):
+    action = request["operation"]
+    if action == "update_parameters":
+        job_index = request.get("job_index", (state.get("prepared_binding") or {}).get("job_index"))
+        if job_index is None:
+            current = model.context.get("currentJob")
+            emt_indices = [index for index, job in enumerate(model.jobs) if job["rid"] in EMT]
+            if type(current) is int and current in emt_indices:
+                job_index = current
+            elif len(emt_indices) == 1:
+                job_index = emt_indices[0]
+        before = deepcopy(model.toJSON())
+        result = update_args(model, request["component"], request["values"],
+                             request.get("units", {}), resolve, job_index=job_index)
+        allowed = [("revision", "implements", "diagram", "cells", request["component"], "args", key)
+                   for key in request["values"]]
+        check_allowed(before, model.toJSON(), allowed)
+    elif action == "configure_current":
+        result = add_current_channel(model, request, resolve, resolve_job)
+    elif action == "add_component":
+        result = add_component(model, request, resolve)
+    elif action == "delete_component":
+        result = delete_component(model, request["component"])
+    elif action == "connect":
+        result = connect(model, request, resolve)
+    elif action == "save_new":
+        result = save_request(state, request)
+    else:
+        raise ValueError("Unsupported workspace operation")
+    return result
+
+
 def preview(root, request, component_definitions=None, functions=None):
     with writer(root):
         state = read(root / "state.json")
         model = model_from_document(state["document"])
         resolve = resolve_from(component_definitions, get_component_model)
+        result = edit_candidate(model, state, request, resolve, resolve_from(functions, get_job_function))
         action = request["operation"]
-        if action == "update_parameters":
-            job_index = request.get("job_index", (state.get("prepared_binding") or {}).get("job_index"))
-            if job_index is None:
-                current = model.context.get("currentJob")
-                emt_indices = [index for index, job in enumerate(model.jobs) if job["rid"] in EMT]
-                if type(current) is int and current in emt_indices:
-                    job_index = current
-                elif len(emt_indices) == 1:
-                    job_index = emt_indices[0]
-            result = update_args(model, request["component"], request["values"],
-                                 request.get("units", {}), resolve, job_index=job_index)
-        elif action == "configure_current":
-            result = add_current_channel(model, request, resolve, resolve_from(functions, get_job_function))
-        elif action == "add_component":
-            result = add_component(model, request, resolve)
-        elif action == "delete_component":
-            result = delete_component(model, request["component"])
-        elif action == "connect":
-            result = connect(model, request, resolve)
-        elif action == "save_new":
-            result = save_request(state, request)
-        else:
-            raise ValueError("Unsupported workspace operation")
         preview_id = uuid4().hex
         pending = {"id": preview_id, "version": state["version"], "document": model.toJSON(),
+                   "base_digest": fingerprint(state["document"]),
                    "operation": action, "result": result}
         atomic_write(root / "preview.json", pending)
         return {"status": "preview_required", "preview_id": preview_id,
@@ -425,9 +459,29 @@ def save_new(root, state, pending, config_file):
         del cells[cid]
     receipt = {"status": "save_started", "target_rid": rid, "version": state["version"]}
     configure_cloudpss(config_file)
+    if state.get("endpoint") and state["endpoint"] != current_endpoint():
+        raise ValueError("Workspace belongs to another CloudPSS site")
+    receipt["endpoint"] = current_endpoint()
     atomic_write(receipt_file, receipt)
     try:
-        result = SDKAdapter().create_copy(model, rid, **target)
+        adapter = SDKAdapter()
+        result = adapter.create_copy(model, rid, **target)
+        if result.get("saved_to_cloud"):
+            atomic_write(receipt_file, {**receipt, **result})
+            expected = deepcopy(model.toJSON())
+            expected["rid"] = rid
+            if "name" in target:
+                expected["name"] = target["name"]
+            if "desc" in target:
+                expected["description"] = target["desc"]
+            try:
+                actual = adapter.fetch(rid).toJSON()
+                expected["revision"]["hash"] = actual["revision"].get("hash")
+                result.update(readback_report(expected, actual))
+            except Exception:
+                result["readback_verified"] = False
+            if not result["readback_verified"]:
+                result["status"] = "saved_unverified"
     except Exception:
         result = {"status": "save_outcome_unknown", "saved_to_cloud": None,
                   "message": "Check the destination RID and saved model before retrying"}
@@ -442,6 +496,8 @@ def apply(root, preview_id, config_file=None):
         pending = read(root / "preview.json")
         if pending["id"] != preview_id or pending["version"] != state["version"]:
             raise ValueError("Preview is missing or stale; make a preview from the current work version")
+        if pending.get("base_digest", fingerprint(state["document"])) != fingerprint(state["document"]):
+            raise ValueError("Workspace changed since preview")
         if pending["operation"] == "save_new":
             return save_new(root, state, pending, config_file)
         version = uuid4().hex
@@ -475,7 +531,7 @@ def export(root, destination, handoff=None):
     payload = data.encode("utf-8")
     with destination.open("xb") as stream:
         stream.write(payload)
-    result = {"version": state["version"], "model_document": str(destination.resolve()),
+    result = {"version": state["version"], "endpoint": state.get("endpoint"), "model_document": str(destination.resolve()),
               "sha256": sha256(payload).hexdigest(), "source_rid": state["source_rid"],
               "baseline_revision": state["baseline_revision"], "binding": binding}
     if handoff:
@@ -522,6 +578,10 @@ def main():
                 args.definitions is None or (request.get("operation") == "configure_current"
                                              and args.functions is None))):
             configure_cloudpss(args.config_file)
+            if args.command != "open":
+                endpoint = read(root / "state.json").get("endpoint")
+                if endpoint and endpoint != current_endpoint():
+                    raise ValueError("Workspace belongs to another CloudPSS site")
         if args.command == "open":
             result = open_workspace(root, source=args.source, document=args.document)
         elif args.command == "inspect":

@@ -5,28 +5,33 @@ from urllib.parse import urlsplit
 
 
 def configure_endpoint():
-    """Use the host login origin when no explicit SDK endpoint is configured."""
-    api = os.environ.get("CLOUDPSS_API_URL", "").strip()
-    login = os.environ.get("CLOUDPSS_LOGIN_URL", "").strip()
-    if not api and not login:
-        if "CLOUDPSS_LOGIN_TOKEN" in os.environ or "CLOUDPSS_LOGIN_URL" in os.environ:
-            raise ValueError("Missing CloudPSS API or login URL")
-        return
+    """A SimBot login is one indivisible binding, including on site switches."""
+    hosted = "CLOUDPSS_LOGIN_URL" in os.environ or "CLOUDPSS_LOGIN_TOKEN" in os.environ
+    address = os.getenv("CLOUDPSS_LOGIN_URL" if hosted else "CLOUDPSS_API_URL", "").strip()
+    if hosted:
+        token = os.getenv("CLOUDPSS_LOGIN_TOKEN", "").strip()
+        if not address or not token:
+            raise ValueError("Incomplete SimBot login: both login URL and token are required")
+    elif not address:
+        return False
 
-    def origin(address):
-        url = urlsplit(address)
-        if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
-                or url.query or url.fragment or (not api and url.path not in ("", "/"))):
-            raise ValueError("Expected a CloudPSS service URL without credentials or login parameters")
-        return url.scheme, url.hostname, url.port or (443 if url.scheme == "https" else 80)
-
-    target = origin(api or login)
-    if login and api and target != origin(login):
-        raise ValueError("CloudPSS API and login origins differ")
-    os.environ["CLOUDPSS_API_URL"] = (api or login).rstrip("/") + "/"
+    url = urlsplit(address)
+    if (url.scheme not in ("http", "https") or not url.hostname or url.username is not None
+            or url.query or url.fragment or (hosted and url.path not in ("", "/"))
+            or any(c.isspace() or c == chr(92) for c in address)):
+        raise ValueError("Expected a CloudPSS service root without credentials or login parameters")
+    if url.port == 0:
+        raise ValueError("Invalid CloudPSS service port")
+    os.environ["CLOUDPSS_API_URL"] = address.rstrip("/") + "/"
+    if hosted:
+        os.environ["CLOUDPSS_TOKEN"] = token
+    return hosted
 
 
 def configure_cloudpss(config_path=None):
+    if "CLOUDPSS_LOGIN_URL" in os.environ or "CLOUDPSS_LOGIN_TOKEN" in os.environ:
+        configure_endpoint()
+        return
     selected = config_path or os.environ.get('AUTOMODELING_CONFIG')
     values = _read_settings(selected) if selected is not None else {}
     for env, value in values.items():
@@ -34,10 +39,8 @@ def configure_cloudpss(config_path=None):
             os.environ[env] = value
     configure_endpoint()
     if not os.environ.get('CLOUDPSS_TOKEN', '').strip():
-        for alias in ('CLOUDPSS_LOGIN_TOKEN', 'SIMSTUDIO_TOKEN'):
-            if token := os.environ.get(alias, '').strip():
-                os.environ['CLOUDPSS_TOKEN'] = token
-                break
+        if token := os.getenv('SIMSTUDIO_TOKEN', '').strip():
+            os.environ['CLOUDPSS_TOKEN'] = token
 
 
 def _read_settings(selected):
@@ -60,3 +63,7 @@ def _read_settings(selected):
     except Exception:
         raise ValueError('Cannot read CloudPSS YAML settings; check file structure') from None
     return values
+
+
+def current_endpoint():
+    return os.getenv("CLOUDPSS_API_URL", "").strip().rstrip("/") or "https://cloudpss.net"

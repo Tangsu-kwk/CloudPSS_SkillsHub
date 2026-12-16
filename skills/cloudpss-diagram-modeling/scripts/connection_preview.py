@@ -59,7 +59,7 @@ def check_connection(model, source, target, resolve):
         if raw_enabled is not None and not _js_truth(_evaluate(scope, raw_enabled)):
             raise ValueError(f"Component {cid} is disabled by enabled={raw_enabled!r}")
 
-        ordinary = check_pin_definitions({"rid": rid, "revision": {"pins": definition.get("pins", [])}}, args)
+        ordinary = check_pin_definitions({"rid": rid, "revision": {"pins": definition.get("pins", [])}}, args, cell.get("pins"))
         pin = next((pin for pin in ordinary if pin["key"] == key), None)
         location = "pins"
         conditions = [pin.get("condition")] if pin is not None else []

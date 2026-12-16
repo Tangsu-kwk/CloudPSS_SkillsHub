@@ -1,5 +1,7 @@
 # 既有模型查询与修改
 
+禁止生成模型文件或需要恢复时先读[受限会话](controlled-session.md)。覆盖原项目必须提供编辑前的完整基线，见[保存与恢复](save-and-recovery.md)。
+
 供“查询与修改既有模型”入口使用。工作对象是调用者持有的 SDK `Model`（会话工作副本）；所有写操作落在副本上，核对后接纳。按 [环境、依赖与鉴权](sdk-workflow.md#环境依赖与鉴权) 检查运行环境，再 [加载随包 SDK](sdk-workflow.md#直接调用-sdk-与能力边界)。从当前会话工作副本继续；已有本地文档时用 `diagram_aux.model_from_document(document)` 加载；已知项目 RID 时用 `project_session.open_project(rid)` 只读打开。
 
 ## 定位与查询

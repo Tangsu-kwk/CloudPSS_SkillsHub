@@ -1,6 +1,7 @@
 """Read an existing CloudPSS task and, when context exists, finish its analysis."""
 
 import hashlib
+import os
 import json
 from pathlib import Path
 import sys
@@ -45,6 +46,9 @@ def read_task(task_id, *, action, output_dir=None, timeout=30):
     if action == "resume":
         receipt, context = _read_context(output_dir, task_id)
     runtime._configure_cloudpss_auth()
+    endpoint = os.getenv("CLOUDPSS_API_URL", "https://cloudpss.net/").rstrip("/")
+    if action == "resume" and receipt.get("endpoint", endpoint) != endpoint:
+        raise ValueError("Submission belongs to a different CloudPSS site")
     deadline = time.monotonic() + timeout
 
     def request(query, variables, **_):

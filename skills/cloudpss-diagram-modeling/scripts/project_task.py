@@ -8,13 +8,14 @@ import math
 
 from sdk_bootstrap import activate
 activate()
-from configure_cloudpss import configure_cloudpss
+from configure_cloudpss import configure_cloudpss, current_endpoint
 from image_model_pipeline import read_json, write_json
 from auto_modeling.diagram_aux import model_from_document
 from auto_modeling.check_environment import load_check_environment
 from auto_modeling.project_check import run_check
-from auto_modeling.project_session import ProjectSession, open_project
-from auto_modeling.project_persistence import project_exists
+from checked_save import checked_save
+from model_diff import fingerprint
+from workspace import atomic_write
 from auto_modeling.job_results import JobResults
 from auto_modeling.job_runner import prepare_run_job as prepare_sdk_job
 from auto_modeling.job_submission import submit_job_plan
@@ -96,7 +97,7 @@ def collect(results, job_id, out, timeout):
     complete = record.get('stream_completeness') == 'normal_close' and bool(record.get('status'))
     if complete:
         status = 'collected'
-    receipt = {'job_id': job_id, 'status': status, 'task_status': record.get('status'),
+    receipt = {'job_id': job_id, 'endpoint': current_endpoint(), 'status': status, 'task_status': record.get('status'),
                'server_status': record.get('job', {}).get('status'), 'stream_complete': complete,
                'plot_count': len(figures), 'business_acceptance': 'not_performed_by_collector'}
     write_json(out / 'receipt.json', receipt)
@@ -117,6 +118,7 @@ def main(argv=None):
                               help='Treat overlapping symbol boxes as a failure')
         if name == 'save':
             item.add_argument('--rid', required=True)
+            item.add_argument('--baseline', type=Path, help='Original unedited target document for replacement')
             item.add_argument('--overwrite', action='store_true', help='Only for an already authorized overwrite')
         if name == 'run':
             item.add_argument('--config-index', type=int, required=True)
@@ -139,6 +141,13 @@ def main(argv=None):
         if args.command == 'collect':
             results = JobResults()
             if args.records:
+                receipt_file = args.records.parent / "receipt.json"
+                if receipt_file.exists():
+                    previous = read_json(receipt_file)
+                    if previous.get("endpoint", current_endpoint()) != current_endpoint():
+                        raise ValueError("Archive belongs to a different site")
+                    if previous.get("job_id", args.job_id) != args.job_id:
+                        raise ValueError("Receipt belongs to a different job")
                 results.import_records(read_json(args.records))
             receipt, code = collect(results, args.job_id, args.out, args.timeout)
             print(json.dumps(receipt))
@@ -160,23 +169,24 @@ def main(argv=None):
             write_json(args.out / 'preflight.json', report['preflight'])
             write_json(args.out / 'layout.json', report['layout'])
             require_calculable(report, strict_layout=args.strict_layout)
-            exists = project_exists(args.rid)
-            if exists and not args.overwrite:
-                raise ValueError('Target RID exists; choose a new RID or use --overwrite for an authorized replacement')
-            session = ProjectSession(model)
-            saved = session.save_project(args.rid)
-            # Persist known identity before subsequent read-only verification.
-            write_json(args.out / 'receipt.json', {'status': 'saved', 'rid': saved, 'readback_verified': False})
+            if args.overwrite != bool(args.baseline):
+                raise ValueError('Use --overwrite together with --baseline ORIGINAL.json')
+            baseline = fingerprint(read_json(args.baseline)) if args.baseline else None
+
+            def record(data):
+                atomic_write(args.out / 'receipt.json', {**data, 'endpoint': current_endpoint()})
+
             write_json(args.out / 'submitted_model.json', model.toJSON())
-            readback = open_project(saved)
+            receipt, readback = checked_save(model, args.rid, baseline=baseline, record=record)
+            record(receipt)
             write_json(args.out / 'model.json', readback.toJSON())
             readback_check = check(readback)
             write_json(args.out / 'readback_check.json', readback_check)
-            receipt = {'status': 'saved_and_read_back', 'rid': saved, 'readback_loaded': True,
-                       'structural_diff': 'caller_must_review_submitted_model_vs_model',
-                       'readback_check': summarize(readback_check)}
-            write_json(args.out / 'receipt.json', receipt)
+            receipt['readback_check'] = summarize(readback_check)
+            record(receipt)
             print(json.dumps(receipt))
+            if not receipt['readback_verified']:
+                return 2
             if (readback_check['pending_groups'] or any(p['level'] == 'error' for p in readback_check['problems'])
                     or readback_check['official_check']['status'] in {'failed', 'issues'}
                     or readback_check['preflight']['status'] == 'issues'
@@ -193,8 +203,9 @@ def main(argv=None):
         require_calculable(report, strict_layout=args.strict_layout)
         write_json(args.out / 'submission_plan.json', plan)
         results = JobResults()
+        atomic_write(args.out / 'receipt.json', {'status': 'submitting', 'endpoint': current_endpoint()})
         job_id = submit_job_plan(plan, session=results, start_receiver=False)
-        write_json(args.out / 'receipt.json', {'status': 'submitted', 'job_id': job_id,
+        atomic_write(args.out / 'receipt.json', {'status': 'submitted', 'endpoint': current_endpoint(), 'job_id': job_id,
                    'config_index': args.config_index, 'job_index': args.job_index,
                    'full_mcp_checker_parity': False, 'project_saved': False})
         write_json(args.out / 'records.json', results.export_records())

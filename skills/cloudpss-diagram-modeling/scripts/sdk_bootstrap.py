@@ -23,6 +23,16 @@ def verify_wheel():
 
 
 def activate():
+    # Complete host bindings must precede the first SDK import. Local-only
+    # commands can still run when the host has not completed login.
+    if "CLOUDPSS_LOGIN_URL" in os.environ or "CLOUDPSS_LOGIN_TOKEN" in os.environ:
+        from configure_cloudpss import configure_endpoint
+        try:
+            configure_endpoint()
+        except ValueError:
+            # Online entry points validate again before contacting the service.
+            os.environ.pop("CLOUDPSS_TOKEN", None)
+            os.environ.pop("CLOUDPSS_API_URL", None)
     wheel, digest = verify_wheel()
     cache = Path(tempfile.gettempdir()) / 'cloudpss-shitu-sdk' / digest
     ready = cache / '.ready'
@@ -54,7 +64,7 @@ def activate():
     return cache
 
 
-def doctor(*, check_auth=False, config=None):
+def doctor(*, check_auth=False, config=None, verbose=False, check_capabilities=False):
     cache = activate()
     from configure_cloudpss import configure_cloudpss
     # Explicit auth check loads only the requested configuration, without printing it.
@@ -71,9 +81,10 @@ def doctor(*, check_auth=False, config=None):
         except importlib.metadata.PackageNotFoundError:
             versions[name] = None
     issues = [name + ' is missing' for name, value in versions.items() if value is None]
+    differences = []
     for name, expected in [('cloudpss', '5.0.7'), ('mirascript', '0.1.100'), ('websocket-client', '1.9.2')]:
         if versions[name] is not None and versions[name] != expected:
-            issues.append(name + ' version differs from validated ' + expected)
+            differences.append(name + ' version differs from validated ' + expected)
     if sys.version_info < (3, 12):
         issues.append('Python >=3.12 is required')
     auth = bool(os.environ.get('CLOUDPSS_TOKEN', '').strip()) if check_auth else None
@@ -81,7 +92,19 @@ def doctor(*, check_auth=False, config=None):
         issues.append(config_error)
     if check_auth and not auth:
         issues.append('CLOUDPSS_TOKEN is missing; inject credentials or provide --config')
-    return {'status': 'issues' if issues else 'ok', 'python': sys.executable,
+    details = {"version_notes": differences} if verbose else {}
+    if check_capabilities and not issues:
+        try:
+            from cloudpss.model.implements.component import Component
+            from cloudpss.model.check.scope import Scope
+            from auto_modeling.diagram_aux import model_from_document
+            Component({})
+            if not callable(model_from_document) or not hasattr(Scope, "__getitem__"):
+                raise TypeError("Missing diagram capabilities")
+            details["diagram_import"] = True
+        except Exception as error:
+            issues.append("Diagram capability: " + type(error).__name__)
+    return {**details, 'status': 'issues' if issues else 'ok', 'python': sys.executable,
             'skill': str(SKILL), 'sdk_runtime': str(cache), 'dependencies': versions,
             'api_url_configured': bool(os.getenv('CLOUDPSS_API_URL', '').strip()) if check_auth else None,
             'token_configured': auth, 'authentication_verified_online': False,

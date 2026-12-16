@@ -1,5 +1,7 @@
 # 短路工况的模型准备
 
+禁止生成模型文件时改用[内存会话](controlled-session.md)。最后确认 configure_current 后，允许保留分析结果及回执且已获准调用短路分析工具时，在同一进程调用 short_circuit.runtime.analyze_model_from_source(session.rid, memory_handoff=session.handoff(), output_dir=out)。此入口仍会生成分析摘要、结果和回执。禁止所有工程文件时仅在内存中进行允许的检查或运行。
+
 使用随包 SDK，在会话工作区维护一份可恢复的模型副本。每次查询或编辑调用本 Skill 的 `scripts/workspace.py`。执行器可以在每轮重启，沿用同一个工作区路径即可。按[工作区调用说明](workspace.md)准备运行环境。
 
 - 首次读取用户指定的源 RID 或本地模型。后续从工作区读取当前版本。工作区不可用时，说明未能恢复的改动，并根据用户意图重新确定起点。

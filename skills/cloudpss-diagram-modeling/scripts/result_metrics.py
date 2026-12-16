@@ -62,10 +62,13 @@ def unit_of(figure, trace):
 
 
 def sampling(points):
-    if len(points) < 2:
+    if len(points) < 2 or not all(type(t) in (int, float) and math.isfinite(t) for t in points):
         return None
     step = points[1] - points[0]
-    return round(1.0 / step, 6) if step > 0 else None
+    if step <= 0 or any(not math.isclose(b - a, step, rel_tol=1e-6, abs_tol=1e-14)
+                        for a, b in zip(points, points[1:])):
+        return None
+    return round(1.0 / step, 6)
 
 
 def in_window(xs, ys, window):
@@ -75,6 +78,16 @@ def in_window(xs, ys, window):
     if not isinstance(window, dict):
         raise ValueError('window must be an object or null')
     start, end = window.get('start'), window.get('end')
+    if not xs or any(type(v) not in (int, float) or not math.isfinite(v)
+                     for values in (xs, ys) for v in values):
+        raise ValueError('波形为空或包含无效数值')
+    if any(b <= a for a, b in zip(xs, xs[1:])):
+        raise ValueError('时间轴未严格递增')
+    if any(type(t) not in (int, float) or not math.isfinite(t)
+           for t in (start, end) if t is not None):
+        raise ValueError('时间窗边界无效')
+    if (start is not None and start < xs[0]) or (end is not None and end > xs[-1]):
+        raise ValueError('波形未覆盖完整时间窗')
     return [(x, y) for x, y in zip(xs, ys)
             if (start is None or x >= start) and (end is None or x <= end)]
 
@@ -299,7 +312,11 @@ def main(argv=None):
     for definition in (definitions if succeeded else []) or []:
         name = definition.get('name') or definition.get('channel')
         channel = definition.get('channel')
-        window = definition.get('window') or {}
+        window = definition.get('window')
+        if window is None:
+            window = {}
+        if not isinstance(window, dict):
+            raise ValueError('window must be an object or null')
         criterion = definition.get('criterion')
         configured = '' if not window else f"{window.get('start')}~{window.get('end')} s"
         row = {'指标名': name, '测点或通道': channel, '配置时间窗': configured,
@@ -314,9 +331,12 @@ def main(argv=None):
             row['单位'] = unit or ''
             metric.update(unit=unit, source_unit=item['unit'], scale=scale, unit_basis=definition.get('unit_basis') or item['unit_basis'])
         if not reason:
-            pairs = in_window(item['x'], item['y'], window)
-            if not pairs:
-                reason = '窗口内无采样点'
+            try:
+                pairs = in_window(item['x'], item['y'], window)
+                if not pairs:
+                    reason = '窗口内无采样点'
+            except ValueError as error:
+                reason = str(error)
         if reason:
             row['结论'] = reason
             row['单位'] = metric['unit'] or ''
@@ -346,11 +366,13 @@ def main(argv=None):
         writer.writerows(rows)
     result['waveforms'] = waveform_files
     result['metrics'] = metric_results
+    result['invalid_metrics'] = [item['name'] for item in metric_results if item['value'] is None]
+    valid = succeeded and not result['invalid_metrics']
     write_json(args.out / 'result.json', result)
-    print(json.dumps({'status': 'ok' if succeeded else 'not_succeeded',
+    print(json.dumps({'status': ('ok' if valid else 'invalid_metrics') if succeeded else 'not_succeeded',
                       'data_source': source, 'metrics': result['metrics'],
                       'channels': len(result['channels'])}, ensure_ascii=False))
-    return 0 if succeeded else 2
+    return 0 if valid else 2
 
 
 if __name__ == '__main__':

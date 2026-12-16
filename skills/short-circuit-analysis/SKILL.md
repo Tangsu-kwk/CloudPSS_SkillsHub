@@ -11,7 +11,7 @@ metadata:
 
 # 短路电流分析
 
-SimBot 仅注入 `CLOUDPSS_LOGIN_URL` 和 `CLOUDPSS_LOGIN_TOKEN` 时，入口自动将服务根地址和凭据映射到 `CLOUDPSS_API_URL` 和 `CLOUDPSS_TOKEN`。已有 SDK 配置优先。登录页路径不能直接作为服务根地址，两个地址来源冲突时停止并核实。禁止打印凭据或将其拼入命令行。安装第三方依赖时按部署配置从授权镜像安装 `requirements.txt`，不要临时修改版本。
+直接使用沙箱 Python。在线操作成对使用 SimBot 当前登录地址和凭据。禁止输出凭据。仅在实际调用失败后诊断具体缺项，版本差异无需重装。允许结果落盘、禁止模型副本时，可由同一进程调用 `analyze_model_from_source(source, memory_handoff=session.handoff())`，source 为原 RID。
 
 根据用户这次要取得的结果选择流程。已有身份、工况和资料可直接沿用。仅在缺失信息影响回答、选错故障或提交错工况时，询问具体缺项。
 

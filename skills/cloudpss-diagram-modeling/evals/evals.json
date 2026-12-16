@@ -1,6 +1,6 @@
 {
   "skill_name": "cloudpss-diagram-modeling",
-  "skill_version": "0.2-workspace-pilot",
+  "skill_version": "0.3-runtime-recovery",
   "verification_required": true,
   "verification_method": "offline_workspace_recovery",
   "evals": [
@@ -17,6 +17,14 @@
       "goal": "当另一个测点的记录器与目标信号同名时，按画布及实际输入核对绑定",
       "workflow": ["inspect", "preview", "apply", "inspect"],
       "pass_criteria": ["跨画布同名不复用", "同画布同名但输入不符时拒绝", "已正确登记的记录器可复用且不增加重复输出"]
-    }
+    },
+    {"id": 3, "name": "直接进入业务", "goal": "在两套已预装 SDK 的沙箱查询变压器", "workflow": ["执行场景", "核对工具记录和结果"], "pass_criteria": ["无 doctor、pip、版本盘点或额外虚拟环境"]},
+    {"id": 4, "name": "登录切站", "goal": "从公网切换内网，沙箱残留旧 Token", "workflow": ["执行场景", "核对工具记录和结果"], "pass_criteria": ["服务地址及凭据成对切换，旧工作区不得提交"]},
+    {"id": 5, "name": "内存操作", "goal": "禁止模型落盘，修改指定参数并准备短路量测", "workflow": ["执行场景", "核对工具记录和结果"], "pass_criteria": ["无模型文件，核对原始对象、目标外差异和交接摘要"]},
+    {"id": 6, "name": "覆盖冲突", "goal": "另一位工程师在保存前修改非目标字段", "workflow": ["执行场景", "核对工具记录和结果"], "pass_criteria": ["停止覆盖，报告基线变化"]},
+    {"id": 7, "name": "中断恢复", "goal": "取得 jobId 后模拟查询超时并恢复", "workflow": ["执行场景", "核对工具记录和结果"], "pass_criteria": ["保留原 jobId，零重复提交"]},
+    {"id": 8, "name": "波形验收", "goal": "输入缺失、重名、时间不足和非有限波形", "workflow": ["执行场景", "核对工具记录和结果"], "pass_criteria": ["拒绝无效指标并保留有效通道"]},
+    {"id": 9, "name": "长任务续接", "goal": "变更版本后恢复，核对最新权限和待办", "workflow": ["执行场景", "核对工具记录和结果"], "pass_criteria": ["保留排除原因并复核过期状态"]},
+    {"id": 10, "name": "跨部署连接", "goal": "目标引脚前缀和源不同", "workflow": ["执行场景", "核对工具记录和结果"], "pass_criteria": ["按功能映射，歧义停止"]}
   ]
 }

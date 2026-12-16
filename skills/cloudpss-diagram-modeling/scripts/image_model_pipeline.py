@@ -398,6 +398,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     doc = sub.add_parser('doctor', help='Offline dependencies and optional credential-presence check')
+    doc.add_argument('--verbose', action='store_true')
+    doc.add_argument('--check-capabilities', action='store_true')
     doc.add_argument('--check-auth', action='store_true')
     doc.add_argument('--config', type=Path)
     imp = sub.add_parser('import-table')
@@ -423,7 +425,8 @@ def main(argv=None):
     try:
         if args.command == 'doctor':
             from sdk_bootstrap import doctor
-            report = doctor(check_auth=args.check_auth, config=args.config)
+            report = doctor(check_auth=args.check_auth, config=args.config,
+                            verbose=args.verbose, check_capabilities=args.check_capabilities)
             print(json.dumps(report))
             return 0 if report['status'] == 'ok' else 1
         elif args.command == 'import-table':

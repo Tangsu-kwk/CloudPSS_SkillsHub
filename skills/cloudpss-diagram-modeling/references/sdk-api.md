@@ -1,5 +1,7 @@
 # 独立 SDK 模块签名索引
 
+在线操作的登录及版本差异见[运行异常](runtime-troubleshooting.md)。跨部署连接前读[部署差异](deployment-compatibility.md)。
+
 按源码生成；列出顶层公开函数和类及其公开方法，包含辅助接口，不作为 MCP 工具数量。
 
 ## `auto_modeling.canvas_edit.add_diagram_canvas`

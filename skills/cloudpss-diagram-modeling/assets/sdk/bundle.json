@@ -1,11 +1,21 @@
 {
-  "wheel": "automodeling-0.1.0+sdk507.1-py3-none-any.whl",
-  "sha256": "7ca5aab05ccb2f57a0a1e5bc27c5dd42eef044586920baf7a41461f7d387c91f",
+  "wheel": "automodeling-0.1.0+runtime.1-py3-none-any.whl",
+  "sha256": "479c7530c4c4e7a002eb4586a8aeccf8c9de6f9a2e08d072290191244f729296",
   "distribution": "automodeling",
-  "version": "0.1.0+sdk507.1",
+  "version": "0.1.0+runtime.1",
   "import": "auto_modeling",
   "official_sdk": "cloudpss==5.0.7",
   "mirascript": "0.1.100",
-  "python_tested": "3.13.9",
-  "source": "cloudpss-sdk-modeling-extension-v1"
+  "python_tested": "3.12",
+  "source": "cloudpss-sdk-modeling-extension-v1",
+  "runtime_pairs": [
+    [
+      "5.0.7",
+      "0.1.100"
+    ],
+    [
+      "5.0.10",
+      "0.1.103"
+    ]
+  ]
 }

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sys
 
-from configure_cloudpss import configure_cloudpss
+from configure_cloudpss import configure_cloudpss, current_endpoint
 from sdk_bootstrap import activate
 activate()
 
@@ -79,6 +79,9 @@ def main(argv=None):
     else:
         manifest = {'rid': args.rid, 'created_at': now(), 'scenarios': []}
 
+    if manifest.get('endpoint', current_endpoint()) != current_endpoint():
+        raise ValueError('Cannot resume batch on a different CloudPSS site')
+    manifest['endpoint'] = current_endpoint()
     names = [item.get('name') for item in scenarios]
     if any(not isinstance(name, str) or not name.strip() for name in names) or len(set(names)) != len(names):
         raise ValueError('Each scenario requires a unique non-empty name')
